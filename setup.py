@@ -4,10 +4,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from setuptools import find_packages, setup
 from setuptools.command.build_py import build_py as _build_py
+
+# PEP 517 backends execute this file without adding the source root to sys.path.
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from scripts.python.platforms import DIST_DIR, PLATFORM_TARGETS, detect_current_target
 
 try:
     from wheel.bdist_wheel import bdist_wheel as _bdist_wheel
@@ -15,84 +21,17 @@ except ImportError:  # pragma: no cover - build backend installs wheel for real 
     _bdist_wheel = None
 
 
-ROOT = Path(__file__).resolve().parent
 PACKAGE_JSON = ROOT / "package.json"
 README = ROOT / "README.md"
 PYTHON_SRC = ROOT / "python" / "src"
-DIST_DIR = ROOT / "dist"
 DEFAULT_GOCACHE_DIR = ROOT / ".cache" / "go-build"
 
 PACKAGE_NAME = "rqdata-cli"
 IMPORT_NAME = "rqdata_cli"
 
-PLATFORM_TARGETS = {
-    "linux-x64": {
-        "goos": "linux",
-        "goarch": "amd64",
-        "binary_name": "rqdata",
-        "dist_name": "rqdata-linux-amd64",
-        "wheel_plat_name": "manylinux2014_x86_64",
-    },
-    "linux-arm64": {
-        "goos": "linux",
-        "goarch": "arm64",
-        "binary_name": "rqdata",
-        "dist_name": "rqdata-linux-arm64",
-        "wheel_plat_name": "manylinux2014_aarch64",
-    },
-    "darwin-x64": {
-        "goos": "darwin",
-        "goarch": "amd64",
-        "binary_name": "rqdata",
-        "dist_name": "rqdata-macos-amd64",
-        "wheel_plat_name": "macosx_10_15_x86_64",
-    },
-    "darwin-arm64": {
-        "goos": "darwin",
-        "goarch": "arm64",
-        "binary_name": "rqdata",
-        "dist_name": "rqdata-macos-arm64",
-        "wheel_plat_name": "macosx_11_0_arm64",
-    },
-    "win32-x64": {
-        "goos": "windows",
-        "goarch": "amd64",
-        "binary_name": "rqdata.exe",
-        "dist_name": "rqdata-windows-amd64.exe",
-        "wheel_plat_name": "win_amd64",
-    },
-}
-
-CURRENT_TARGETS = {
-    ("linux", "x86_64"): "linux-x64",
-    ("linux", "amd64"): "linux-x64",
-    ("linux", "aarch64"): "linux-arm64",
-    ("linux", "arm64"): "linux-arm64",
-    ("darwin", "x86_64"): "darwin-x64",
-    ("darwin", "amd64"): "darwin-x64",
-    ("darwin", "arm64"): "darwin-arm64",
-    ("win32", "x86_64"): "win32-x64",
-    ("win32", "amd64"): "win32-x64",
-}
-
 
 def load_package_json():
     return json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
-
-
-def detect_current_target():
-    import platform
-    import sys
-
-    machine = platform.machine().lower()
-    key = (sys.platform, machine)
-    target = CURRENT_TARGETS.get(key)
-    if target:
-        return target
-    raise RuntimeError(
-        f"unsupported platform for wheel build: {sys.platform}-{machine}. "
-        "Set RQDATA_PY_TARGET explicitly."
-    )
 
 
 def resolve_target():
@@ -108,27 +47,15 @@ def resolve_target():
 
 def ensure_binary(version, target_key, target):
     binary_path = DIST_DIR / target["dist_name"]
-    if binary_path.exists():
-        return binary_path
-
-    DIST_DIR.mkdir(parents=True, exist_ok=True)
-    gocache_dir = Path(os.environ.get("GOCACHE_DIR", DEFAULT_GOCACHE_DIR))
-    gocache_dir.mkdir(parents=True, exist_ok=True)
-    ldflags = f"-s -w -X github.com/ricequant/rqdata-cli/cmd.Version={version}"
-
+    # Always ask Go to build: its cache handles unchanged sources safely.
+    gocache_dir = Path(os.environ.get("GOCACHE_DIR", os.environ.get("GOCACHE", DEFAULT_GOCACHE_DIR))).resolve()
     env = os.environ.copy()
-    env.update(
-        {
-            "CGO_ENABLED": "0",
-            "GOOS": target["goos"],
-            "GOARCH": target["goarch"],
-            "GOCACHE": str(gocache_dir),
-        }
-    )
-
-    print(f"Building Go binary for {target_key} -> {binary_path.name}")
+    env["GOCACHE"] = str(gocache_dir)
+    # The build driver runs on the host; it sets the cross-compilation target itself.
+    env.pop("GOOS", None)
+    env.pop("GOARCH", None)
     subprocess.run(
-        ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(binary_path), "main.go"],
+        ["go", "run", "./scripts/build", "--target", target_key, "--version", version],
         cwd=ROOT,
         env=env,
         check=True,

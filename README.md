@@ -12,7 +12,8 @@ RQData CLI 使用 Go 实现，提供单文件可执行程序，并通过统一�
 
 - [快速上手](docs/QUICKSTART.md)
 - [命令参考](docs/rqdata_cli_commands.md)
-- [构建说明（Go / npm / Python wheel）](BUILD_GO.md)
+- [构建说明（Go / npm / Python wheel）](BUILD.md)
+- [发布流程（GitHub / npm / PyPI）](docs/RELEASING.md)
 - [迁移说明](MIGRATION.md)
 - [更新日志](CHANGELOG.md)
 - [测试说明](tests/README.md)
@@ -62,7 +63,7 @@ rqdata --help
 ```bash
 git clone https://github.com/ricequant/rqdata-cli.git
 cd rqdata-cli
-VERSION=1.0.0 ./build.sh
+./build.sh
 ./rqdata --help
 ```
 
@@ -71,16 +72,12 @@ VERSION=1.0.0 ./build.sh
 ### 直接交叉编译
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-  go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" \
-  -o rqdata-linux-amd64 main.go
-
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-  go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" \
-  -o rqdata-linux-arm64 main.go
+export GOCACHE="$PWD/.cache/go-build"
+go run ./scripts/build --target linux-x64
+go run ./scripts/build --target linux-arm64
 ```
 
-更多构建方式见 [BUILD_GO.md](BUILD_GO.md)。
+更多构建方式见 [BUILD.md](BUILD.md)。
 
 ### 构建 Python wheel
 
@@ -102,7 +99,7 @@ python3 scripts/python/build-wheels.py --target linux-arm64
 python3 scripts/python/build-wheels.py --target all
 ```
 
-构建产物默认输出到 `wheelhouse/`。wheel 平台标签由 `setup.py` 显式指定，可在任意平台交叉构建；支持的 `--target` 取值、参数含义、验证与发布流程见 [BUILD_GO.md](BUILD_GO.md#python-wheel-构建)。
+构建产物默认输出到 `wheelhouse/`。wheel 平台标签由 `setup.py` 显式指定，可在任意平台交叉构建；支持的 `--target` 取值、参数含义、验证与发布流程见 [BUILD.md](BUILD.md#python-wheel-构建)。
 
 ## 认证
 

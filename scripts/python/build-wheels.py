@@ -20,7 +20,11 @@ def run(command, env=None):
 
 
 def has_module(name):
-    return importlib.util.find_spec(name) is not None
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:
+        # Looking up build.__main__ raises when the parent package is absent.
+        return False
 
 
 def build_wheel(target_key, out_dir, isolation=False):
@@ -48,6 +52,8 @@ def build_wheel(target_key, out_dir, isolation=False):
         )
 
     if has_module("wheel"):
+        if isolation:
+            raise SystemExit("--isolated requires the 'build' package: python3 -m pip install build")
         run(
             [
                 sys.executable,
@@ -71,7 +77,7 @@ def main():
     parser.add_argument(
         "--target",
         choices=["all", *sorted(PLATFORM_TARGETS)],
-        default=detect_current_target(),
+        default=None,
         help="Target wheel to build. Use 'all' to build every supported platform wheel.",
     )
     parser.add_argument(
@@ -96,7 +102,8 @@ def main():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    targets = sorted(PLATFORM_TARGETS) if args.target == "all" else [args.target]
+    target_key = args.target or detect_current_target()
+    targets = sorted(PLATFORM_TARGETS) if target_key == "all" else [target_key]
     for target in targets:
         print(f"Building wheel for {target}")
         build_wheel(target, out_dir, isolation=args.isolated)

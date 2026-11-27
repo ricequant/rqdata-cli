@@ -8,7 +8,10 @@ const { DIST_DIR, PLATFORM_TARGETS, PACKAGES_DIR } = require('./platforms');
 const ROOT = path.resolve(__dirname, '..', '..');
 const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = process.env.VERSION || pkg.version;
-const GOCACHE_DIR = process.env.GOCACHE_DIR || path.join(ROOT, '.cache', 'go-build');
+if (VERSION !== pkg.version) {
+  throw new Error('VERSION must match package.json before building npm packages.');
+}
+const GOCACHE_DIR = process.env.GOCACHE_DIR || process.env.GOCACHE || path.join(ROOT, '.cache', 'go-build');
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -26,24 +29,13 @@ function run(command, args, options = {}) {
 }
 
 function buildTargets() {
-  rmSync(DIST_DIR, { recursive: true, force: true });
-  mkdirSync(DIST_DIR, { recursive: true });
-  mkdirSync(GOCACHE_DIR, { recursive: true });
-
-  for (const target of PLATFORM_TARGETS) {
-    const outputPath = path.join(DIST_DIR, target.output);
-    const ldflags = `-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=${VERSION}`;
-
-    console.log(`Building ${target.key} -> ${target.output}`);
-    run('go', ['build', '-trimpath', '-ldflags', ldflags, '-o', outputPath, 'main.go'], {
-      env: {
-        CGO_ENABLED: '0',
-        GOCACHE: GOCACHE_DIR,
-        GOOS: target.goos,
-        GOARCH: target.goarch
-      }
-    });
-  }
+  run('go', ['run', './scripts/build', '--target', 'all', '--version', VERSION], {
+    env: {
+      GOCACHE: path.resolve(GOCACHE_DIR),
+      GOOS: '',
+      GOARCH: ''
+    }
+  });
 }
 
 function writePlatformPackage(target) {

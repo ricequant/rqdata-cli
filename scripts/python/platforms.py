@@ -1,3 +1,6 @@
+"""Python view of the shared build target manifest."""
+
+import json
 from pathlib import Path
 import platform
 import sys
@@ -8,52 +11,22 @@ DIST_DIR = ROOT / "dist"
 WHEELHOUSE_DIR = ROOT / "wheelhouse"
 
 PLATFORM_TARGETS = {
-    "linux-x64": {
-        "goos": "linux",
-        "goarch": "amd64",
-        "wheel_plat_name": "manylinux2014_x86_64",
-    },
-    "linux-arm64": {
-        "goos": "linux",
-        "goarch": "arm64",
-        "wheel_plat_name": "manylinux2014_aarch64",
-    },
-    "darwin-x64": {
-        "goos": "darwin",
-        "goarch": "amd64",
-        "wheel_plat_name": "macosx_10_15_x86_64",
-    },
-    "darwin-arm64": {
-        "goos": "darwin",
-        "goarch": "arm64",
-        "wheel_plat_name": "macosx_11_0_arm64",
-    },
-    "win32-x64": {
-        "goos": "windows",
-        "goarch": "amd64",
-        "wheel_plat_name": "win_amd64",
-    },
+    target["key"]: {
+        **target,
+        "binary_name": target["binName"],
+        "dist_name": target["output"],
+    }
+    for target in json.loads((ROOT / "scripts/build/targets.json").read_text(encoding="utf-8"))
 }
 
 
 def detect_current_target():
     machine = platform.machine().lower()
-    key = (sys.platform, machine)
-    mapping = {
-        ("linux", "x86_64"): "linux-x64",
-        ("linux", "amd64"): "linux-x64",
-        ("linux", "aarch64"): "linux-arm64",
-        ("linux", "arm64"): "linux-arm64",
-        ("darwin", "x86_64"): "darwin-x64",
-        ("darwin", "amd64"): "darwin-x64",
-        ("darwin", "arm64"): "darwin-arm64",
-        ("win32", "x86_64"): "win32-x64",
-        ("win32", "amd64"): "win32-x64",
-    }
-    target = mapping.get(key)
-    if not target:
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(machine, machine)
+    key = f"{sys.platform}-{arch}"
+    if key not in PLATFORM_TARGETS:
         supported = ", ".join(sorted(PLATFORM_TARGETS))
         raise RuntimeError(
             f"unsupported host platform: {sys.platform}-{machine}. Supported targets: {supported}"
         )
-    return target
+    return key

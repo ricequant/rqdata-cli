@@ -1,0 +1,52 @@
+[
+  {
+    "key": "linux-x64",
+    "goos": "linux",
+    "goarch": "amd64",
+    "os": "linux",
+    "cpu": "x64",
+    "output": "rqdata-linux-amd64",
+    "binName": "rqdata",
+    "wheel_plat_name": "manylinux2014_x86_64"
+  },
+  {
+    "key": "linux-arm64",
+    "goos": "linux",
+    "goarch": "arm64",
+    "os": "linux",
+    "cpu": "arm64",
+    "output": "rqdata-linux-arm64",
+    "binName": "rqdata",
+    "wheel_plat_name": "manylinux2014_aarch64"
+  },
+  {
+    "key": "darwin-x64",
+    "goos": "darwin",
+    "goarch": "amd64",
+    "os": "darwin",
+    "cpu": "x64",
+    "output": "rqdata-macos-amd64",
+    "binName": "rqdata",
+    "wheel_plat_name": "macosx_10_15_x86_64"
+  },
+  {
+    "key": "darwin-arm64",
+    "goos": "darwin",
+    "goarch": "arm64",
+    "os": "darwin",
+    "cpu": "arm64",
+    "output": "rqdata-macos-arm64",
+    "binName": "rqdata",
+    "wheel_plat_name": "macosx_11_0_arm64"
+  },
+  {
+    "key": "win32-x64",
+    "goos": "windows",
+    "goarch": "amd64",
+    "os": "win32",
+    "cpu": "x64",
+    "output": "rqdata-windows-amd64.exe",
+    "binName": "rqdata.exe",
+    "wheel_plat_name": "win_amd64"
+  }
+]

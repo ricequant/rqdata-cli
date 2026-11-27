@@ -9,6 +9,7 @@
   "files": [
     "bin/",
     "scripts/npm/",
+    "scripts/build/targets.json",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

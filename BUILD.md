@@ -1,46 +1,40 @@
-# Go 版本构建指南
+# 构建与分发指南
+
+正式发布步骤见 [发布流程](docs/RELEASING.md)，涵盖版本更新、GitHub Release、npm 和 PyPI。
 
 ## 前置要求
 - Go 1.21+
 
-## 安装 Go
+## 构建入口与代码组织
+
+- `scripts/build/targets.json`：Go、npm 和 Python 共用的五个平台配置。
+- `scripts/build/main.go`：统一管理 Go 编译参数、版本注入和二进制输出，只依赖 Go 标准库。
+- `build.sh` / `scripts/build_all.sh`：本机和全平台构建的兼容入口，可从任意目录调用。
+- `scripts/npm/`：生成、打包和发布 npm 平台包，不再维护 Go 编译逻辑。
+- `scripts/python/`：读取共享配置并调度 wheel 构建；`setup.py` 负责 wheel 元数据、平台标签和二进制装入。
+
+默认版本取自 `package.json`，Go 二进制可通过 `VERSION` 环境变量或 `--version` 覆盖。推送 `v<版本号>` tag 后，GitHub Release 工作流构建并上传五个平台的 Go 二进制，二进制版本取自去掉 `v` 前缀的 tag。npm 和 PyPI 保持手工发布，发布 tag 与 `package.json` 版本保持一致。npm 包和 wheel 的版本均取自 `package.json`，构建 npm 包时要求 `VERSION` 与其一致。
+
+所有构建都禁用 CGO，统一启用 `-trimpath`、`-s -w` 并注入 `cmd.Version`。Go 缓存目录依次使用 `GOCACHE_DIR`、`GOCACHE`、项目内 `.cache/go-build`。
+
+### 本机与跨平台构建
+
 ```bash
-# Linux
-wget https://go.dev/dl/go1.21.0.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.21.0.linux-amd64.tar.gz
-export PATH=$PATH:/usr/local/go/bin
+# 本机产物：./rqdata（Windows 为 rqdata.exe）
+./build.sh
+VERSION=dev ./build.sh
 
-# macOS
-brew install go
+# 五个平台产物：dist/
+./scripts/build_all.sh
 
-# Windows
-# 下载并安装 https://go.dev/dl/
+# 直接调用统一入口，需在项目根目录执行
+# 此处设置缓存也适用于 go run 编译构建工具本身
+export GOCACHE="$PWD/.cache/go-build"
+go run ./scripts/build --target linux-arm64
+go run ./scripts/build --target darwin-arm64 --version dev --out /tmp/rqdata
 ```
 
-## 构建
-
-### 单平台构建
-```bash
-VERSION=1.0.0 ./build.sh
-```
-
-### 跨平台构建（静态链接）
-```bash
-# Linux x64
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" -o rqdata-linux-amd64 main.go
-
-# Linux arm64
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" -o rqdata-linux-arm64 main.go
-
-# macOS
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" -o rqdata-macos main.go
-
-# macOS Apple Silicon
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" -o rqdata-macos-arm64 main.go
-
-# Windows
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=1.0.0" -o rqdata.exe main.go
-```
+`--target` 支持 `native`、`all` 和下方平台表中的 key。`native` 默认写入项目根目录，其他目标默认写入 `dist/`；`--out` 仅支持单个目标。构建不会清空整个 `dist/` 目录。
 
 ## npm 发布构建
 
@@ -52,11 +46,7 @@ npm run pack:all
 
 该命令会构建 Linux x64、Linux arm64、macOS 和 Windows 预编译二进制，并生成 5 个平台包和 1 个主包的 npm tarball。
 
-正式发布使用：
-
-```bash
-npm run publish:all
-```
+版本同步、发布预演和正式上传见 [npm 发布流程](docs/RELEASING.md#5-发布-npm)。
 
 ## Python wheel 构建
 
@@ -103,7 +93,7 @@ python3 scripts/python/build-wheels.py --target all
 ### 构建流程
 
 1. `scripts/python/build-wheels.py` 设置 `RQDATA_PY_TARGET`，调用 `python3 -m build --wheel --no-isolation`；环境里没有 `build` 时回退到 `python3 setup.py bdist_wheel`。
-2. `setup.py` 的 `build_py` 检查 `dist/<二进制名>`：不存在时按目标平台执行 `CGO_ENABLED=0 GOOS=... GOARCH=... go build -trimpath -ldflags "-s -w -X github.com/ricequant/rqdata-cli/cmd.Version=<version>"`，然后把二进制复制到包内 `rqdata_cli/bin/` 并设置 `0o755`。`<version>` 取自 `package.json`，wheel 版本号同样取自该文件。
+2. `setup.py` 的 `build_py` 调用统一 Go 构建入口，始终按当前源码和 `package.json` 版本构建目标二进制，再复制到 `rqdata_cli/bin/`，非 Windows 文件设置 `0o755`。
 3. `setup.py` 的 `bdist_wheel.get_tag()` 强制返回 `py3-none-<平台标签>`，并设置 `Root-Is-Purelib: false`，wheel 标签不依赖宿主 Python/系统。
 
 不经过封装脚本的等价命令：
@@ -114,12 +104,7 @@ RQDATA_PY_TARGET=linux-arm64 python3 -m build --wheel --no-isolation --outdir wh
 
 ### 二进制缓存
 
-`dist/` 中已存在目标二进制时直接复用，不会重新编译 Go 代码。修改 Go 源码后需要先删除对应文件再构建：
-
-```bash
-rm -f dist/rqdata-linux-arm64
-python3 scripts/python/build-wheels.py --target linux-arm64
-```
+每次打包都会调用 `go build`，由 Go 自身的构建缓存判断是否需要重新编译。修改源码或版本后无需手动删除 `dist/` 中的二进制。
 
 ### 验证
 
@@ -152,14 +137,7 @@ rqdata --help
 
 ### 发布
 
-```bash
-python3 -m twine upload wheelhouse/*.whl
-```
-
-发布前检查：
-
-- `package.json` 的 `version` 已更新（wheel 版本号与内置二进制版本都取自该文件）
-- `wheelhouse/` 中 5 个平台的 wheel 版本号一致，且都已完成构建；缺任一平台时，该平台的 `pip install rqdata-cli` 会直接失败（仓库不提供 sdist 兜底）
+构建全部五个平台后，按 [PyPI 发布流程](docs/RELEASING.md#6-发布-pypi) 检查并上传。Python 分发仅提供 wheel。
 
 ## 验证单文件
 ```bash

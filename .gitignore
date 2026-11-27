@@ -22,9 +22,11 @@ __pycache__/
 *.pyc
 .venv/
 build/
+!scripts/build/
 *.egg-info/
 wheelhouse/
 *.whl
 
 # Generated files
+/npm/
 node_modules/
