@@ -101,6 +101,16 @@ python3 scripts/python/build-wheels.py --target all
 
 构建产物默认输出到 `wheelhouse/`。wheel 平台标签由 `setup.py` 显式指定，可在任意平台交叉构建；支持的 `--target` 取值、参数含义、验证与发布流程见 [BUILD.md](BUILD.md#python-wheel-构建)。
 
+## 服务地址
+
+默认连接 `https://rqdata.ricequant.com`。可通过环境变量指定服务根地址，认证和数据请求分别追加 `/auth`、`/api`：
+
+```bash
+export RQDATA_BASE_URL="https://rqdata.example.com"
+```
+
+根地址末尾可带 `/`，未设置或为空时使用默认地址。切换服务后执行 `rqdata auth login`，刷新本地缓存的 token。
+
 ## 认证
 
 CLI 会按以下优先级加载凭证：

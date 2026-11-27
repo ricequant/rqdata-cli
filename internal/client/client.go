@@ -6,13 +6,20 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 )
 
-const (
-	authURL = "https://rqdata.ricequant.com/auth"
-	dataURL = "https://rqdata.ricequant.com/api"
-)
+const defaultBaseURL = "https://rqdata.ricequant.com"
+
+func endpointURL(path string) string {
+	baseURL := os.Getenv("RQDATA_BASE_URL")
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	return strings.TrimRight(baseURL, "/") + path
+}
 
 type Client struct {
 	httpClient *http.Client
@@ -33,7 +40,7 @@ func Authenticate(username, password string) (string, error) {
 	}
 	body, _ := json.Marshal(payload)
 
-	resp, err := http.Post(authURL, "application/json", bytes.NewReader(body))
+	resp, err := http.Post(endpointURL("/auth"), "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}

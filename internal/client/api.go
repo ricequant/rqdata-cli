@@ -20,7 +20,10 @@ func (c *Client) CallAPI(token, method string, params map[string]interface{}) (s
 	}
 
 	body, _ := json.Marshal(payload)
-	req, _ := http.NewRequest("POST", dataURL, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", endpointURL("/api"), bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("创建 API 请求失败: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("token", token)
 

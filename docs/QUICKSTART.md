@@ -32,6 +32,14 @@ VERSION=1.0.0 ./build.sh
 
 ## 2. 配置认证
 
+如需连接其他服务，先设置服务根地址（默认 `https://rqdata.ricequant.com`）：
+
+```bash
+export RQDATA_BASE_URL="https://rqdata.example.com"
+```
+
+认证和数据请求分别使用该地址下的 `/auth`、`/api`。切换服务后执行 `rqdata auth login` 刷新缓存的 token。
+
 CLI 会按以下优先级查找凭证：
 
 1. `RQDATAC_CONF` / `RQDATAC2_CONF`
