@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"time"
-
-	"github.com/ricequant/rqdata-cli/internal/client"
 )
 
 func Login() error {
@@ -17,7 +15,7 @@ func Login() error {
 	}
 
 	// 验证凭证
-	token, err := client.Authenticate(username, password)
+	token, err := authenticate(username, password)
 	if err != nil {
 		return fmt.Errorf("认证失败: %w", err)
 	}

@@ -87,6 +87,14 @@ rqdata auth logout
 
 ## 3. 理解命令结构
 
+直接调用未注册到 CLI 的 API，可使用 HTTP 方法名：
+
+```bash
+rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20260131"}'
+```
+
+`--payload` 默认 `{}`，参数不做 API 校验，按原值传递。所有数据请求使用 `m` 字段传递 API 名称，payload 中的 `method` 是普通 API 参数。默认将 CSV 响应转换为 NDJSON，也可选 `--format json` 或 `--format csv`；使用 `--format raw` 可原样输出响应体。该命令同样使用已配置的认证信息和 `RQDATA_BASE_URL`。
+
 数据命令统一采用如下形式：
 
 ```bash

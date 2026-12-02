@@ -162,6 +162,20 @@ rqdata stock cn price --schema
 rqdata futures dominant-price --schema
 ```
 
+### 直接调用任意 API
+
+使用 HTTP 接口的方法名调用 API，无需预先注册 CLI 命令：
+
+```bash
+rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20260131"}'
+```
+
+`--payload` 为 JSON 对象，省略时使用 `{}`。API 名称通过位置参数指定，所有数据请求统一使用 HTTP JSON 字段 `m` 表示 API 名称，`method` 可作为普通 API 参数放在 payload 中。参数按原值发送，不做 API 参数校验、日期转换或默认值注入；参数是否有效由服务端判断。
+
+例如 `rqdata call some_api --payload '{"method":"custom"}'` 发送的请求体为 `{"m":"some_api","method":"custom"}`，其中 `some_api` 替换为实际 API 名称。
+
+默认 `--format ndjson`，将 CSV 响应转换为每行一个 JSON 对象；也可选择 `--format json` 或 `--format csv`。需要原样输出 HTTP 响应体时使用 `--format raw`，适用于非 CSV 响应。认证、401 后刷新 token 并重试一次，以及 `RQDATA_BASE_URL` 配置均沿用现有机制。
+
 ## 命令覆盖
 
 当前 `internal/configs/commands.json` 中定义了 66 个数据命令：

@@ -2,8 +2,6 @@ package auth
 
 import (
 	"time"
-
-	"github.com/ricequant/rqdata-cli/internal/client"
 )
 
 const (
@@ -33,7 +31,7 @@ func GetFreshToken() (string, error) {
 		return "", err
 	}
 
-	token, err := client.Authenticate(username, password)
+	token, err := authenticate(username, password)
 	if err != nil {
 		return "", err
 	}

@@ -2,10 +2,8 @@ package loader
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
-	"github.com/ricequant/rqdata-cli/internal/auth"
 	"github.com/ricequant/rqdata-cli/internal/client"
 	"github.com/ricequant/rqdata-cli/internal/converter"
 )
@@ -44,20 +42,7 @@ func ExecuteCommand(cmd Command, payloadStr, format string, fields []string) err
 	}
 
 	// 6. 调用 API（token 过期时自动重新认证重试）
-	token, err := auth.GetToken()
-	if err != nil {
-		return err
-	}
-	apiMethod := cmd.APIMethod
-
-	csvData, err := client.CallAPI(token, apiMethod, params)
-	if errors.Is(err, client.ErrUnauthorized) {
-		token, err = auth.GetFreshToken()
-		if err != nil {
-			return err
-		}
-		csvData, err = client.CallAPI(token, apiMethod, params)
-	}
+	csvData, err := client.CallAPI(cmd.APIMethod, params)
 	if err != nil {
 		return err
 	}
