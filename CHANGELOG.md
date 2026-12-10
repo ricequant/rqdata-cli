@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.6] - 2026-12-10
+
+- 新增 `rqdata call <method>`，通过 HTTP 接口调用任意 RQData API，参数直接透传，默认输出 NDJSON。
+- 所有数据请求使用 `m` 字段指定 API 名称，支持 API 参数中包含 `method`。
+- 支持通过 `RQDATA_BASE_URL` 配置服务根地址。
+- 统一 Go、npm 和 Python wheel 的构建入口与平台配置，避免复用旧二进制。
+- 完善发布文档，GitHub Release 自动发布五个平台的 Go 二进制。
+
 ## [1.0.0] - 2026-03-27
 
 ### 首次发布
