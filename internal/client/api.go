@@ -7,14 +7,44 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
-	"github.com/ricequant/rqdata-cli/internal/auth"
 	"github.com/ricequant/rqdata-cli/internal/configs"
 )
 
 var ErrUnauthorized = errors.New("401 unauthorized")
 
-func (c *Client) CallAPI(token, method string, params map[string]interface{}) (string, error) {
+func configuredAPIKey() string {
+	if os.Getenv("RQDATAH_USE_APIKEY") == "1" {
+		return os.Getenv("RQDATAH_APIKEY")
+	}
+	return ""
+}
+
+// CallAPI selects API key or token authentication and handles token expiry.
+func (c *Client) CallAPI(method string, params map[string]interface{}) (string, error) {
+	if apiKey := configuredAPIKey(); apiKey != "" {
+		return c.request(method, params, "apikey", apiKey)
+	}
+
+	token, err := c.getToken()
+	if err != nil {
+		return "", err
+	}
+	response, err := c.request(method, params, "token", token)
+	if !errors.Is(err, ErrUnauthorized) {
+		return response, err
+	}
+
+	token, err = c.getFreshToken()
+	if err != nil {
+		return "", err
+	}
+	return c.request(method, params, "token", token)
+}
+
+// request sends one HTTP request using the selected authentication header.
+func (c *Client) request(method string, params map[string]interface{}, authHeader, credential string) (string, error) {
 	payload := make(map[string]interface{}, len(params)+1)
 	for k, v := range params {
 		payload[k] = v
@@ -28,7 +58,7 @@ func (c *Client) CallAPI(token, method string, params map[string]interface{}) (s
 		return "", fmt.Errorf("创建 API 请求失败: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("token", token)
+	req.Header.Set(authHeader, credential)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -48,23 +78,7 @@ func (c *Client) CallAPI(token, method string, params map[string]interface{}) (s
 	return string(data), nil
 }
 
-// CallAPI handles authentication and retries once after an unauthorized response.
+// CallAPI calls an API using the default client.
 func CallAPI(method string, params map[string]interface{}) (string, error) {
-	return New().callAPIWithAuth(method, params, auth.GetToken, auth.GetFreshToken)
-}
-
-func (c *Client) callAPIWithAuth(method string, params map[string]interface{}, getToken, getFreshToken func() (string, error)) (string, error) {
-	token, err := getToken()
-	if err != nil {
-		return "", err
-	}
-	response, err := c.CallAPI(token, method, params)
-	if errors.Is(err, ErrUnauthorized) {
-		token, err = getFreshToken()
-		if err != nil {
-			return "", err
-		}
-		return c.CallAPI(token, method, params)
-	}
-	return response, err
+	return New().CallAPI(method, params)
 }

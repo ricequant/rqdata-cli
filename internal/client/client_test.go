@@ -15,7 +15,8 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestRequestsUseBaseURL(t *testing.T) {
-	t.Setenv("RQDATA_BASE_URL", "https://example.com/rqdata/")
+	t.Setenv("RQDATAH_USE_APIKEY", "")
+	t.Setenv("RQDATAH_BASE_URL", "https://example.com/rqdata/")
 	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodPost || req.Header.Get("Content-Type") != "application/json" {
 			t.Fatalf("unexpected request: %s %v", req.Method, req.Header)
@@ -41,7 +42,9 @@ func TestRequestsUseBaseURL(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = original })
 
 	params := map[string]interface{}{"value": "test-value", "method": "parameter-method", "m": "must-not-override-api-name"}
-	result, err := New().CallAPI("test-token", "test_method", params)
+	c := New()
+	c.getToken = func() (string, error) { return "test-token", nil }
+	result, err := c.CallAPI("test_method", params)
 	if err != nil || result != `{"ok":true}` {
 		t.Fatalf("CallAPI() = %q, %v", result, err)
 	}
@@ -51,8 +54,10 @@ func TestRequestsUseBaseURL(t *testing.T) {
 }
 
 func TestCallAPIInvalidBaseURL(t *testing.T) {
-	t.Setenv("RQDATA_BASE_URL", "://invalid")
-	if _, err := New().CallAPI("token", "method", nil); err == nil {
+	t.Setenv("RQDATAH_BASE_URL", "://invalid")
+	t.Setenv("RQDATAH_USE_APIKEY", "1")
+	t.Setenv("RQDATAH_APIKEY", "test-api-key")
+	if _, err := New().CallAPI("method", nil); err == nil {
 		t.Fatal("expected an error for an invalid base URL")
 	}
 }

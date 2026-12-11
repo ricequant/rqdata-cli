@@ -106,14 +106,24 @@ python3 scripts/python/build-wheels.py --target all
 默认连接 `https://rqdata.ricequant.com`。可通过环境变量指定服务根地址，认证和数据请求分别追加 `/auth`、`/api`：
 
 ```bash
-export RQDATA_BASE_URL="https://rqdata.example.com"
+export RQDATAH_BASE_URL="https://rqdata.example.com"
 ```
 
-根地址末尾可带 `/`，未设置或为空时使用默认地址。切换服务后执行 `rqdata auth login`，刷新本地缓存的 token。
+根地址末尾可带 `/`，未设置或为空时使用默认地址。原 `RQDATA_BASE_URL` 已更名为 `RQDATAH_BASE_URL`，请更新已有配置。使用 token 认证时，切换服务后执行 `rqdata auth login` 刷新本地缓存的 token。
 
 ## 认证
 
-CLI 会按以下优先级加载凭证：
+可使用 API key 调用数据接口，无需登录：
+
+```bash
+export RQDATAH_USE_APIKEY=1
+export RQDATAH_APIKEY="your_api_key"
+rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20260131"}'
+```
+
+仅当 `RQDATAH_USE_APIKEY` 严格等于 `1` 且 `RQDATAH_APIKEY` 存在且非空时启用。所有数据命令（含 `call`）直接使用 `apikey` 请求头，不发送 `token`，不读取缓存、加载账号密码或发起认证；401 直接报错，不刷新 token 或回退认证。
+
+不满足上述条件时，继续使用 token 认证，CLI 按以下优先级加载凭证：
 
 1. 环境变量: `RQDATAC_CONF` / `RQDATAC2_CONF`
 2. 环境变量: `RQDATA_USERNAME` / `RQDATA_PASSWORD`
@@ -174,7 +184,7 @@ rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20
 
 例如 `rqdata call some_api --payload '{"method":"custom"}'` 发送的请求体为 `{"m":"some_api","method":"custom"}`，其中 `some_api` 替换为实际 API 名称。
 
-默认 `--format ndjson`，将 CSV 响应转换为每行一个 JSON 对象；也可选择 `--format json` 或 `--format csv`。需要原样输出 HTTP 响应体时使用 `--format raw`，适用于非 CSV 响应。认证、401 后刷新 token 并重试一次，以及 `RQDATA_BASE_URL` 配置均沿用现有机制。
+默认 `--format ndjson`，将 CSV 响应转换为每行一个 JSON 对象；也可选择 `--format json` 或 `--format csv`。需要原样输出 HTTP 响应体时使用 `--format raw`，适用于非 CSV 响应。支持上述 API key 或 token 认证，以及 `RQDATAH_BASE_URL` 配置；token 模式在 401 后刷新并重试一次。
 
 ## 命令覆盖
 

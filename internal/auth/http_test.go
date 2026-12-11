@@ -1,4 +1,4 @@
- package auth
+package auth
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ type authTransport func(*http.Request) (*http.Response, error)
 func (f authTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestAuthenticateUsesBaseURL(t *testing.T) {
-	t.Setenv("RQDATA_BASE_URL", "https://example.com/rqdata/")
+	t.Setenv("RQDATAH_BASE_URL", "https://example.com/rqdata/")
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	http.DefaultTransport = authTransport(func(req *http.Request) (*http.Response, error) {

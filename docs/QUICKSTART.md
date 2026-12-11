@@ -35,12 +35,21 @@ VERSION=1.0.0 ./build.sh
 如需连接其他服务，先设置服务根地址（默认 `https://rqdata.ricequant.com`）：
 
 ```bash
-export RQDATA_BASE_URL="https://rqdata.example.com"
+export RQDATAH_BASE_URL="https://rqdata.example.com"
 ```
 
-认证和数据请求分别使用该地址下的 `/auth`、`/api`。切换服务后执行 `rqdata auth login` 刷新缓存的 token。
+认证和数据请求分别使用该地址下的 `/auth`、`/api`。原 `RQDATA_BASE_URL` 已更名，请更新为 `RQDATAH_BASE_URL`。
 
-CLI 会按以下优先级查找凭证：
+使用 API key 时无需登录：
+
+```bash
+export RQDATAH_USE_APIKEY=1
+export RQDATAH_APIKEY="your_api_key"
+```
+
+上述两个条件同时满足时，数据请求以 `apikey` 请求头替代 `token`，跳过认证及 token 缓存；401 直接报错，不刷新 token。不启用或 key 为空时，继续使用以下 token 认证流程。使用 token 时，切换服务后执行 `rqdata auth login` 刷新缓存。
+
+token 模式按以下优先级查找凭证：
 
 1. `RQDATAC_CONF` / `RQDATAC2_CONF`
 2. `RQDATA_USERNAME` / `RQDATA_PASSWORD`
@@ -93,7 +102,7 @@ rqdata auth logout
 rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20260131"}'
 ```
 
-`--payload` 默认 `{}`，参数不做 API 校验，按原值传递。所有数据请求使用 `m` 字段传递 API 名称，payload 中的 `method` 是普通 API 参数。默认将 CSV 响应转换为 NDJSON，也可选 `--format json` 或 `--format csv`；使用 `--format raw` 可原样输出响应体。该命令同样使用已配置的认证信息和 `RQDATA_BASE_URL`。
+`--payload` 默认 `{}`，参数不做 API 校验，按原值传递。所有数据请求使用 `m` 字段传递 API 名称，payload 中的 `method` 是普通 API 参数。默认将 CSV 响应转换为 NDJSON，也可选 `--format json` 或 `--format csv`；使用 `--format raw` 可原样输出响应体。该命令同样使用已配置的认证信息和 `RQDATAH_BASE_URL`。
 
 数据命令统一采用如下形式：
 

@@ -17,14 +17,16 @@ type apiTransport func(*http.Request) (*http.Response, error)
 func (f apiTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestCallCommandPassthrough(t *testing.T) {
-	t.Setenv("RQDATA_BASE_URL", "https://example.com/rqdata/")
+	t.Setenv("RQDATAH_USE_APIKEY", "1")
+	t.Setenv("RQDATAH_APIKEY", "test-api-key")
+	t.Setenv("RQDATAH_BASE_URL", "https://example.com/rqdata/")
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	calls := 0
 	response := "{\"result\":9007199254740993}\n"
 	http.DefaultTransport = apiTransport(func(req *http.Request) (*http.Response, error) {
 		calls++
-		if req.URL.String() != "https://example.com/rqdata/api" || req.Method != "POST" || req.Header.Get("token") != "test-token" {
+		if req.URL.String() != "https://example.com/rqdata/api" || req.Method != "POST" || req.Header.Get("apikey") != "test-api-key" || len(req.Header.Values("token")) != 0 {
 			t.Fatalf("unexpected HTTP request: %v", req)
 		}
 		body, err := io.ReadAll(req.Body)
@@ -46,9 +48,7 @@ func TestCallCommandPassthrough(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
 	})
-	command := newCallCommand(func(method string, params map[string]interface{}) (string, error) {
-		return client.New().CallAPI("test-token", method, params)
-	})
+	command := newCallCommand(client.CallAPI)
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"unregistered_api", "--format", "raw", "--payload", `{"method":"custom_method","id":9007199254740993,"date":"server-specific-date","fields":["value"],"options":{"enabled":true}}`})

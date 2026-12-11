@@ -9,6 +9,8 @@ import (
 )
 
 func TestCallAPIWithAuth(t *testing.T) {
+	t.Setenv("RQDATAH_USE_APIKEY", "")
+	t.Setenv("RQDATAH_APIKEY", "")
 	credentialError := errors.New("credentials unavailable")
 	for _, tc := range []struct {
 		name         string
@@ -27,7 +29,7 @@ func TestCallAPIWithAuth(t *testing.T) {
 		{name: "refresh failure", statuses: []int{401}, refreshError: credentialError, wantCalls: 1, wantRefresh: 1, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RQDATA_BASE_URL", "https://example.com")
+			t.Setenv("RQDATAH_BASE_URL", "https://example.com")
 			c := New()
 			calls, refreshes := 0, 0
 			c.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -42,9 +44,9 @@ func TestCallAPIWithAuth(t *testing.T) {
 				calls++
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("response"))}, nil
 			})
-			response, err := c.callAPIWithAuth("some_api", nil,
-				func() (string, error) { return "cached-token", tc.tokenError },
-				func() (string, error) { refreshes++; return "fresh-token", tc.refreshError })
+			c.getToken = func() (string, error) { return "cached-token", tc.tokenError }
+			c.getFreshToken = func() (string, error) { refreshes++; return "fresh-token", tc.refreshError }
+			response, err := c.CallAPI("some_api", nil)
 			if (err != nil) != tc.wantError || calls != tc.wantCalls || refreshes != tc.wantRefresh {
 				t.Fatalf("error = %v, calls = %d, refreshes = %d", err, calls, refreshes)
 			}
@@ -54,6 +56,71 @@ func TestCallAPIWithAuth(t *testing.T) {
 			if !tc.wantError && response != "response" {
 				t.Fatalf("unexpected response: %q", response)
 			}
+		})
+	}
+}
+
+func TestAPIKeyMode(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled string
+		key     string
+		status  int
+		useKey  bool
+	}{
+		{"enabled", "1", "test-api-key", 200, true},
+		{"unauthorized does not refresh", "1", "test-api-key", 401, true},
+		{"server error does not refresh", "1", "test-api-key", 500, true},
+		{"empty key falls back to token", "1", "", 200, false},
+		{"disabled", "0", "test-api-key", 200, false},
+		{"flag absent", "", "test-api-key", 200, false},
+		{"only literal one enables", "true", "test-api-key", 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RQDATAH_BASE_URL", "https://example.com")
+			t.Setenv("RQDATAH_USE_APIKEY", tc.enabled)
+			t.Setenv("RQDATAH_APIKEY", tc.key)
+			c := New()
+			calls, tokenCalls := 0, 0
+			c.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.URL.Path != "/api" {
+					t.Fatalf("unexpected endpoint: %s", req.URL)
+				}
+				if tc.useKey {
+					if req.Header.Get("apikey") != tc.key || len(req.Header.Values("token")) != 0 {
+						t.Fatal("expected only the apikey authentication header")
+					}
+				} else if req.Header.Get("token") != "test-token" || len(req.Header.Values("apikey")) != 0 {
+					t.Fatal("expected only the token authentication header")
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("response"))}, nil
+			})
+			c.getToken = func() (string, error) {
+				tokenCalls++
+				if tc.useKey {
+					t.Fatal("API key mode must skip token lookup and authentication")
+				}
+				return "test-token", nil
+			}
+			c.getFreshToken = func() (string, error) {
+				t.Fatal("unexpected token refresh")
+				return "", nil
+			}
+			response, err := c.CallAPI("some_api", nil)
+			if calls != 1 || (err != nil) != (tc.status != 200) {
+				t.Fatalf("calls = %d, error = %v", calls, err)
+			}
+			if tc.useKey && tokenCalls != 0 || !tc.useKey && tokenCalls != 1 {
+				t.Fatalf("unexpected token lookup count: %d", tokenCalls)
+			}
+			if tc.status == 401 && !errors.Is(err, ErrUnauthorized) {
+				t.Fatalf("expected unauthorized error, got %v", err)
+			}
+			if tc.status == 200 && response != "response" {
+				t.Fatalf("unexpected response: %q", response)
+			}
+
 		})
 	}
 }
