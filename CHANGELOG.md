@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.7] - 2026-12-11
+
+- 服务地址环境变量由 `RQDATA_BASE_URL` 更名为 `RQDATAH_BASE_URL`，请同步更新已有配置。
+- 新增 API key 认证：设置 `RQDATAH_USE_APIKEY=1` 且 `RQDATAH_APIKEY` 非空时，数据请求使用 `apikey` 请求头，跳过 token 认证与刷新。
+- 简化客户端认证与请求流程；未启用 API key 时保留原有 token 认证和一次 401 重试。
+
 ## [1.0.6] - 2026-12-10
 
 - 新增 `rqdata call <method>`，通过 HTTP 接口调用任意 RQData API，参数直接透传，默认输出 NDJSON。
