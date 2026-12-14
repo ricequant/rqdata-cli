@@ -10,6 +10,9 @@ var rootCmd = &cobra.Command{
 	Use:     "rqdata",
 	Short:   "RQData CLI - 面向 AI Agent 的金融数据工具",
 	Version: Version,
+	// main prints returned errors once; runtime failures should not display usage.
+	SilenceErrors: true,
+	SilenceUsage:  true,
 }
 
 func Execute() error {

@@ -24,6 +24,8 @@ func TestCallAPIWithAuth(t *testing.T) {
 		{name: "success", statuses: []int{200}, wantCalls: 1},
 		{name: "expired token", statuses: []int{401, 200}, wantCalls: 2, wantRefresh: 1},
 		{name: "retry only once", statuses: []int{401, 401}, wantCalls: 2, wantRefresh: 1, wantError: true},
+		{name: "bad request does not retry", statuses: []int{400}, wantCalls: 1, wantError: true},
+		{name: "bad request after refresh stops retrying", statuses: []int{401, 400}, wantCalls: 2, wantRefresh: 1, wantError: true},
 		{name: "server error", statuses: []int{500}, wantCalls: 1, wantError: true},
 		{name: "token failure", tokenError: credentialError, wantError: true},
 		{name: "refresh failure", statuses: []int{401}, refreshError: credentialError, wantCalls: 1, wantRefresh: 1, wantError: true},
@@ -69,6 +71,7 @@ func TestAPIKeyMode(t *testing.T) {
 		useKey  bool
 	}{
 		{"enabled", "1", "test-api-key", 200, true},
+		{"bad request does not retry", "1", "test-api-key", 400, true},
 		{"unauthorized does not refresh", "1", "test-api-key", 401, true},
 		{"server error does not refresh", "1", "test-api-key", 500, true},
 		{"empty key falls back to token", "1", "", 200, false},
