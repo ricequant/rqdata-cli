@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | GitHub Release | 五个平台的独立二进制 | 推送 `v*` tag，触发 Go 二进制发布工作流 |
 | npm | `@ricequant2026/rqdata-cli` 主包和五个平台包 | 本地执行 `npm run publish:all` |
-| PyPI | `rqdata-cli` 的五个平台 wheel | 本地执行 `python3 -m twine upload` |
+| Python | `rqdata-cli` 的五个平台 wheel | 本地通过 Twine 上传至 `rqalpha-public` |
 
-三个渠道使用同一份发布提交和版本。GitHub Release 由 tag 触发，工作流仅构建和上传 Go 二进制；npm 和 PyPI 由维护者手工发布。
+三个渠道使用同一份发布提交和版本。GitHub Release 由 tag 触发，工作流仅构建和上传 Go 二进制；npm 和 Python wheel 由维护者手工发布。
 
 ## 1. 准备环境
 
@@ -18,7 +18,7 @@
 - Python 3.8+；推荐使用虚拟环境安装 Python 构建和上传工具。
 - GitHub 仓库的推送、打 tag 和创建 Release 权限。
 - npm 账号具有 `@ricequant2026` 下主包及五个平台包的发布权限。
-- PyPI 账号具有 `rqdata-cli` 的上传权限，并已准备 API token。
+- 在 `~/.pypirc` 中配置 `[rqalpha-public]`，仓库地址为 `https://pypi2.ricequant.com`，账号有上传权限。
 
 ```bash
 python3 -m venv .venv
@@ -29,8 +29,6 @@ npm login
 npm whoami
 ```
 
-Twine 上传时按提示使用 API token；认证方式参见 [Python Packaging 发布指南](https://packaging.python.org/en/latest/tutorials/packaging-projects/#uploading-the-distribution-archives)。
-
 ## 2. 更新版本与更新日志
 
 先确认工作区中的改动均属于本次发布：
@@ -38,27 +36,13 @@ Twine 上传时按提示使用 API token；认证方式参见 [Python Packaging 
 ```bash
 git status --short
 export RELEASE_VERSION=1.0.6
-unset VERSION
+unset VERSION RQDATA_REUSE_BUILD
 ```
 
-`package.json` 是包版本来源，需要同时更新 `version` 和五项 `optionalDependencies`。以下命令只修改该文件，不创建提交或 tag：
+版本以 `package.json` 为准。执行以下命令同步主包和五项平台依赖版本，脚本只修改该文件，不创建提交或 tag。
 
 ```bash
-node <<'JS'
-const fs = require('node:fs');
-const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-const version = process.env.RELEASE_VERSION;
-if (!/^\d+\.\d+\.\d+$/.test(version || '')) {
-  throw new Error('RELEASE_VERSION must be a stable version such as 1.0.6');
-}
-pkg.version = version;
-for (const name of Object.keys(pkg.optionalDependencies)) {
-  if (name.startsWith('@ricequant2026/rqdata-cli-')) {
-    pkg.optionalDependencies[name] = version;
-  }
-}
-fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
-JS
+npm run version:set -- "$RELEASE_VERSION"
 ```
 
 在 `CHANGELOG.md` 添加对应版本、发布日期和变更摘要。生成的 `npm/` 平台包由构建脚本更新，无需手动编辑；wheel 版本和内置二进制版本也由 `package.json` 派生。
@@ -73,10 +57,11 @@ go test ./...
 
 # 构建全部平台包及 npm tarball
 npm run pack:all
+export RQDATA_REUSE_BUILD=1
 npm run link:platform
 node bin/rqdata.js --version
 
-# 检查六个 npm 包的发布内容；该命令会再次构建，但不会上传
+# 检查六个 npm 包的发布内容；校验并复用上述二进制，不上传
 npm run publish:dry-run
 
 # 清理旧 wheel，构建本次全部五个平台
@@ -94,7 +79,7 @@ python3 -m twine check wheelhouse/*.whl
 
 `publish:dry-run` 默认使用 `next` 标签；如需按正式标签预演，执行 `NPM_TAG=latest NPM_DRY_RUN=1 node scripts/npm/publish-all.js`。dry-run 仅预演，不保证账号拥有实际上传权限。npm 的 dry-run 行为见 [npm publish 文档](https://docs.npmjs.com/cli/v11/commands/npm-publish/#dry-run)。
 
-将版本、更新日志和本次代码变更提交并合入发布分支；后续步骤均基于这个提交。当前发布脚本会重新构建，发布期间保持源码和 `package.json` 不变。
+将版本、更新日志和本次代码变更提交并合入发布分支。基于同一提交继续发布，保持 `RQDATA_REUSE_BUILD=1`，切换终端后记得重新设置。若版本、源码或二进制与 `dist/build.json` 不符，取消该变量，从第 3 步重新构建并验证。
 
 ## 4. 发布 GitHub Release
 
@@ -124,10 +109,10 @@ git push origin "v${RELEASE_VERSION}"
 
 ```bash
 npm whoami
-npm run publish:all
+RQDATA_REUSE_BUILD=1 npm run publish:all
 ```
 
-脚本先重新构建，再依次发布五个平台包，最后发布主包；所有包使用 `--access public --tag latest`。平台包全部上传成功后才会发布主包。
+脚本先校验二进制、重新生成包目录，再依次发布五个平台包，最后发布主包；所有包使用 `--access public --tag latest`。平台包全部上传成功后才会发布主包。
 
 发布后检查主包版本、依赖和默认标签：
 
@@ -139,50 +124,45 @@ npx --yes --package="@ricequant2026/rqdata-cli@${RELEASE_VERSION}" rqdata --vers
 
 ## 6. 发布 PyPI
 
-只上传第 3 步验证过的五个 wheel：
+正式仓库是 `rqalpha-public`。请显式指定仓库，只上传第 3 步验证过的五个 wheel。
 
 ```bash
-python3 -m twine upload wheelhouse/*.whl
+python3 -m twine upload --repository rqalpha-public wheelhouse/*.whl
 ```
 
-本项目采用 wheel 分发，正式发布时不上传 sdist，以便用户直接安装预编译二进制。上传完成后确认 PyPI 的本次版本包含五个平台文件。
+本项目采用 wheel 分发，正式发布时不上传 sdist，以便用户直接安装预编译二进制。上传完成后在 [rqalpha-public 索引](https://pypi2.ricequant.com/simple/rqdata-cli/) 核对本次版本的五个平台文件。
 
 在新的终端和临时虚拟环境中验证远端安装，避免使用源码目录或本地已安装包：
 
 ```bash
 # 将版本替换为本次实际版本
-python3 -m venv /tmp/rqdata-release-check-1.0.6
-source /tmp/rqdata-release-check-1.0.6/bin/activate
-python3 -m pip install --no-cache-dir 'rqdata-cli==1.0.6'
+export RELEASE_VERSION=1.0.6
+python3 -m venv "/tmp/rqdata-release-check-${RELEASE_VERSION}"
+source "/tmp/rqdata-release-check-${RELEASE_VERSION}/bin/activate"
+python3 -m pip install --no-cache-dir --index-url https://pypi2.ricequant.com/simple/ "rqdata-cli==${RELEASE_VERSION}"
 rqdata --version
 rqdata --help
 ```
 
 ## 预发布测试
 
-npm 预发布使用如 `1.0.6-rc.1` 的版本，同样手动更新主包和五项平台依赖版本；第 2 步的版本更新代码仅接受正式版本。然后运行：
+npm 预发布可以使用 `1.0.6-rc.1` 这样的候选版本。
 
 ```bash
+unset RQDATA_REUSE_BUILD
+npm run version:set -- 1.0.6-rc.1
 npm run publish:dry-run
-npm run publish:next
+RQDATA_REUSE_BUILD=1 npm run publish:next
 npx --yes --package=@ricequant2026/rqdata-cli@next rqdata --version
 ```
 
 `publish:next` 会真实上传六个包，并更新各自的 `next` 标签。正式发布时更新为正式版本并重新执行正式流程。标签含义见 [npm publish 的 tag 说明](https://docs.npmjs.com/cli/v11/commands/npm-publish/#tag)。
 
-Python 可先上传到 TestPyPI 验证上传链路：
-
-```bash
-python3 -m twine upload --repository testpypi wheelhouse/*.whl
-```
-
-TestPyPI 使用独立账号和 token；该命令不会上传到正式 PyPI，验证后仍需执行第 6 步。参见 [TestPyPI 指南](https://packaging.python.org/en/latest/guides/using-testpypi/)。
-
-npm 或 TestPyPI 测试不需要推送 tag。如需同时发布 GitHub 预发布版本，推送如 `v1.0.6-rc.1` 的 tag；工作流会将包含 `-` 的 tag 标记为预发布版本。
+Python wheel 在本地通过 Twine 校验。如需同时发布 GitHub 预发布版本，推送如 `v1.0.6-rc.1` 的 tag；工作流会将包含 `-` 的 tag 标记为预发布版本。
 
 ## 发布中断与修复
 
 - **GitHub Release 工作流失败**：修复权限或环境问题后，可在 Actions 中重新运行同一 tag 的失败任务，工作流会更新对应 Release 的附件。若需要修改代码，则提交修复并使用新版本、新 tag。
 - **npm 部分平台包成功、后续失败**：脚本遇错即停，直接重跑会因已有版本而失败。保持原发布提交和版本，确认 registry 中已经成功的包，只补发失败或尚未上传的平台包，最后发布主包。例如缺少 Linux arm64 包时，在项目根目录执行 `npm publish ./npm/rqdata-cli-linux-arm64 --access public --tag latest`；其余平台齐全后执行 `npm publish --access public --tag latest`。预发布补发时使用 `--tag next`。npm 已发布的包名与版本组合不能再次使用，见 [npm 发布规则](https://docs.npmjs.com/cli/v11/commands/npm-publish/#description)。
-- **PyPI 部分 wheel 成功**：核对已上传文件后，只上传缺失的 wheel，例如 `python3 -m twine upload wheelhouse/<缺失的完整文件名>.whl`。
+- **PyPI 部分 wheel 成功**：核对已上传文件后，只上传缺失的 wheel，例如 `python3 -m twine upload --repository rqalpha-public wheelhouse/<缺失的完整文件名>.whl`。
 - **已发布内容需要修复**：更新版本，重新构建并发布三个渠道；不要让同一个版本在不同渠道对应不同源码。

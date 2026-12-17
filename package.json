@@ -22,6 +22,7 @@
     "@ricequant2026/rqdata-cli-win32-x64": "1.0.7"
   },
   "scripts": {
+    "version:set": "node scripts/set-version.js",
     "build:npm": "node scripts/npm/build-packages.js",
     "link:platform": "node scripts/npm/link-platform-package.js",
     "pack:all": "node scripts/npm/pack-all.js",

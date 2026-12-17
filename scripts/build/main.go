@@ -78,6 +78,21 @@ func run() error {
 	if *version == "" || strings.ContainsAny(*version, " \t\r\n'\"") {
 		return fmt.Errorf("invalid version %q", *version)
 	}
+	reuse := os.Getenv("RQDATA_REUSE_BUILD") == "1" && *selection != "native" && *output == ""
+	var source string
+	if reuse || *selection == "all" {
+		var err error
+		source, err = sourceChecksum()
+		if err != nil {
+			return err
+		}
+		if reuse {
+			if err := verifyManifest(*version, source, targets); err != nil {
+				return fmt.Errorf("cannot reuse dist: %w. Unset RQDATA_REUSE_BUILD and rebuild all targets", err)
+			}
+			return nil
+		}
+	}
 	cache := os.Getenv("GOCACHE_DIR")
 	if cache == "" {
 		cache = os.Getenv("GOCACHE")
@@ -112,6 +127,9 @@ func run() error {
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("build %s: %w", t.Key, err)
 		}
+	}
+	if *selection == "all" {
+		return saveManifest(*version, source, targets)
 	}
 	return nil
 }

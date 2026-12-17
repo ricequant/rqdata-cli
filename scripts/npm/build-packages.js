@@ -11,6 +11,11 @@ const VERSION = process.env.VERSION || pkg.version;
 if (VERSION !== pkg.version) {
   throw new Error('VERSION must match package.json before building npm packages.');
 }
+for (const { packageName } of PLATFORM_TARGETS) {
+  if (pkg.optionalDependencies[packageName] !== VERSION) {
+    throw new Error(`Version mismatch for ${packageName}. Run npm run version:set -- ${VERSION}`);
+  }
+}
 const GOCACHE_DIR = process.env.GOCACHE_DIR || process.env.GOCACHE || path.join(ROOT, '.cache', 'go-build');
 
 function run(command, args, options = {}) {

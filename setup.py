@@ -47,7 +47,7 @@ def resolve_target():
 
 def ensure_binary(version, target_key, target):
     binary_path = DIST_DIR / target["dist_name"]
-    # Always ask Go to build: its cache handles unchanged sources safely.
+    # The Go driver builds the binary or verifies an explicitly requested release build.
     gocache_dir = Path(os.environ.get("GOCACHE_DIR", os.environ.get("GOCACHE", DEFAULT_GOCACHE_DIR))).resolve()
     env = os.environ.copy()
     env["GOCACHE"] = str(gocache_dir)

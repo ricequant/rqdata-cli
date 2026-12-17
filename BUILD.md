@@ -7,6 +7,7 @@
 
 ## 构建入口与代码组织
 
+- `npm run version:set -- 1.2.3` 同步主包与平台依赖版本，也支持 `1.2.3-rc.1`。
 - `scripts/build/targets.json`：Go、npm 和 Python 共用的五个平台配置。
 - `scripts/build/main.go`：统一管理 Go 编译参数、版本注入和二进制输出，只依赖 Go 标准库。
 - `build.sh` / `scripts/build_all.sh`：本机和全平台构建的兼容入口，可从任意目录调用。
@@ -93,7 +94,7 @@ python3 scripts/python/build-wheels.py --target all
 ### 构建流程
 
 1. `scripts/python/build-wheels.py` 设置 `RQDATA_PY_TARGET`，调用 `python3 -m build --wheel --no-isolation`；环境里没有 `build` 时回退到 `python3 setup.py bdist_wheel`。
-2. `setup.py` 的 `build_py` 调用统一 Go 构建入口，始终按当前源码和 `package.json` 版本构建目标二进制，再复制到 `rqdata_cli/bin/`，非 Windows 文件设置 `0o755`。
+2. `setup.py` 的 `build_py` 调用统一 Go 构建入口，按当前源码和 `package.json` 版本构建或验证目标二进制，再复制到 `rqdata_cli/bin/`，非 Windows 文件设置 `0o755`。
 3. `setup.py` 的 `bdist_wheel.get_tag()` 强制返回 `py3-none-<平台标签>`，并设置 `Root-Is-Purelib: false`，wheel 标签不依赖宿主 Python/系统。
 
 不经过封装脚本的等价命令：
@@ -104,7 +105,15 @@ RQDATA_PY_TARGET=linux-arm64 python3 -m build --wheel --no-isolation --outdir wh
 
 ### 二进制缓存
 
-每次打包都会调用 `go build`，由 Go 自身的构建缓存判断是否需要重新编译。修改源码或版本后无需手动删除 `dist/` 中的二进制。
+默认每次打包都调用 `go build`。全平台构建还会生成 `dist/build.json`，记录版本、源码摘要和五个二进制的 SHA-256。连续打包时可以显式复用同一批文件。
+
+```bash
+npm run pack:all
+RQDATA_REUSE_BUILD=1 npm run publish:dry-run
+RQDATA_REUSE_BUILD=1 python3 scripts/python/build-wheels.py --target all
+```
+
+复用时会核对版本、源码和目标文件摘要。校验失败会停止打包，取消该变量并重新执行全平台构建即可。切换 Go 工具链或编译环境后也应重新构建。该设置不影响 `native` 和带 `--out` 的单目标构建。
 
 ### 验证
 
