@@ -6,19 +6,28 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var rootCmd = &cobra.Command{
-	Use:     "rqdata",
-	Short:   "RQData CLI - 面向 AI Agent 的金融数据工具",
-	Version: Version,
-	// main prints returned errors once; runtime failures should not display usage.
-	SilenceErrors: true,
-	SilenceUsage:  true,
+func newRootCommand(config loader.Config) *cobra.Command {
+	root := &cobra.Command{
+		Use:     "rqdata",
+		Short:   "RQData CLI - 面向 AI Agent 的金融数据工具",
+		Version: Version,
+		// main prints returned errors once; runtime failures should not display usage.
+		SilenceErrors: true,
+		SilenceUsage:  true,
+	}
+	root.AddCommand(
+		newAuthCommand(),
+		newSchemaCommand(config),
+		newCallCommand(client.CallAPI),
+	)
+	config.RegisterAll(root)
+	return root
 }
 
 func Execute() error {
-	rootCmd.AddCommand(authCmd)
-	rootCmd.AddCommand(schemaCmd)
-	rootCmd.AddCommand(newCallCommand(client.CallAPI))
-	loader.RegisterAll(rootCmd)
-	return rootCmd.Execute()
+	config, err := loader.Load()
+	if err != nil {
+		return err
+	}
+	return newRootCommand(config).Execute()
 }

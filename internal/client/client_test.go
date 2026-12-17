@@ -44,7 +44,7 @@ func TestRequestsUseBaseURL(t *testing.T) {
 	params := map[string]interface{}{"value": "test-value", "method": "parameter-method", "m": "must-not-override-api-name"}
 	c := New()
 	c.getToken = func() (string, error) { return "test-token", nil }
-	result, err := c.CallAPI("test_method", params)
+	result, err := readResponse(c.CallAPI("test_method", params))
 	if err != nil || result != `{"ok":true}` {
 		t.Fatalf("CallAPI() = %q, %v", result, err)
 	}
@@ -60,4 +60,13 @@ func TestCallAPIInvalidBaseURL(t *testing.T) {
 	if _, err := New().CallAPI("method", nil); err == nil {
 		t.Fatal("expected an error for an invalid base URL")
 	}
+}
+
+func readResponse(body io.ReadCloser, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
+	b, err := io.ReadAll(body)
+	return string(b), err
 }

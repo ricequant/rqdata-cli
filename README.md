@@ -6,7 +6,7 @@
 [![Go Version](https://img.shields.io/badge/Go-1.21%2B-blue.svg)](https://golang.org)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)]()
 
-RQData CLI 使用 Go 实现，提供单文件可执行程序，并通过统一的 `--payload` 输入和 `ndjson/json/csv` 输出封装 RQData 常用接口。当前仓库覆盖股票、指数、基金、期货、期权、宏观和交易日历 7 大数据域，内置 66 个数据命令，适合终端查询、脚本编排和 Agent 调用。
+RQData CLI 使用 Go 实现，提供单文件可执行程序，并通过统一的 `--payload` 输入和 `ndjson/json/csv` 输出封装 RQData 常用接口。当前仓库覆盖股票、指数、基金、期货、期权、宏观和交易日历 7 大数据域，内置 69 个数据命令，适合终端查询、脚本编排和 Agent 调用。
 
 ## 文档导航
 
@@ -25,7 +25,6 @@ RQData CLI 使用 Go 实现，提供单文件可执行程序，并通过统一�
 - 默认输出 NDJSON，适合流式处理和 AI Agent 消费
 - 支持 `--format json|csv` 切换输出格式
 - 支持 `--schema` 查看单命令 schema，`rqdata schema list` 查看命令清单
-- 支持 `--fields` 限制输出字段
 - 自动处理认证、token 缓存和 token 失效重试
 - 同时提供 Go 源码构建、npm 平台包分发和 Python wheel 分发
 
@@ -47,7 +46,7 @@ rqdata --help
 ### 通过 pip 安装
 
 ```bash
-pip install rqdata-cli
+pip install --index-url https://pypi2.ricequant.com/simple/ rqdata-cli
 rqdata --version
 rqdata --help
 ```
@@ -109,7 +108,7 @@ python3 scripts/python/build-wheels.py --target all
 export RQDATAH_BASE_URL="https://rqdata.example.com"
 ```
 
-根地址末尾可带 `/`，未设置或为空时使用默认地址。原 `RQDATA_BASE_URL` 已更名为 `RQDATAH_BASE_URL`，请更新已有配置。使用 token 认证时，切换服务后执行 `rqdata auth login` 刷新本地缓存的 token。
+根地址末尾可带 `/`，未设置或为空时使用默认地址。原 `RQDATA_BASE_URL` 已更名为 `RQDATAH_BASE_URL`，请更新已有配置。请配置最终服务地址，认证和数据请求不会跟随 HTTP 重定向。
 
 ## 认证
 
@@ -141,7 +140,7 @@ rqdata auth status
 rqdata auth logout
 ```
 
-认证成功后，token 会缓存到 `~/.rqdata/token.cache`。
+认证成功后，token 会缓存到 `~/.rqdata/token.cache`。切换服务、账号或已配置的 license 后会重新认证。旧版本未记录服务与账号的缓存会自动失效。交互输入 license 时终端不回显。
 
 ## 使用方式
 
@@ -155,8 +154,12 @@ rqdata <group> <subgroup?> <command> --payload '{...}'
 
 - `--payload`：JSON 字符串，请求参数必填
 - `--format`：输出格式，默认 `ndjson`，可选 `json`、`csv`
-- `--fields`：限制返回字段
+- `--select`：在本地筛选输出列，例如 `--select order_book_id,symbol,listed_date`
 - `--schema`：打印当前命令的 schema
+
+对于支持 `fields` 的 API，可在 payload 中指定请求字段。CLI 将 `fields` 原样传给服务端。`--select` 仅筛选响应中的列，不改变请求。省略时输出全部列，指定的列在表头中不存在时会报错。
+
+内置命令将 `YYYY-MM-DD` 日期转换为 `YYYYMMDD`，完整的 `YYYY-MM-DD HH:MM:SS` 保留时分秒。直接调用 `rqdata call` 时不做这些转换。
 
 查看命令树：
 
@@ -184,7 +187,7 @@ rqdata call get_trading_dates --payload '{"start_date":"20260101","end_date":"20
 
 例如 `rqdata call some_api --payload '{"method":"custom"}'` 发送的请求体为 `{"m":"some_api","method":"custom"}`，其中 `some_api` 替换为实际 API 名称。
 
-默认 `--format ndjson`，将 CSV 响应转换为每行一个 JSON 对象；也可选择 `--format json` 或 `--format csv`。需要原样输出 HTTP 响应体时使用 `--format raw`，适用于非 CSV 响应。支持上述 API key 或 token 认证，以及 `RQDATAH_BASE_URL` 配置；token 模式在 401 后刷新并重试一次。
+默认 `--format ndjson`，将 CSV 响应转换为每行一个 JSON 对象；也可选择 `--format json` 或 `--format csv`。需要原样输出 HTTP 响应体时使用 `--format raw`，适用于非 CSV 响应。`call` 同样支持 `--select`，但不能与 `--format raw` 同时使用。支持上述 API key 或 token 认证，以及 `RQDATAH_BASE_URL` 配置；token 模式在 401 后刷新并重试一次。
 
 ## 命令覆盖
 
@@ -264,6 +267,8 @@ rqdata calendar trading-dates --payload '{
 
 ## 输出格式
 
+输出采用流式处理。空结果在 NDJSON 下不输出任何行，在 JSON 下输出 `[]`，CSV 保留服务端返回的表头。连接中断或写入失败时命令以非零状态退出，已经写出的数据可能不完整，脚本应检查退出码。
+
 ### NDJSON
 
 默认输出格式，每行一个 JSON 对象，适合管道和流式处理：
@@ -282,10 +287,10 @@ rqdata stock cn price --payload '{...}' --format json
 
 ### CSV
 
-返回原始 CSV 文本：
+默认保留服务端返回的 CSV 文本和列顺序。使用 `--select` 时按指定顺序输出 CSV 列。
 
 ```bash
-rqdata stock cn price --payload '{...}' --format csv
+rqdata stock cn list --payload '{}' --select order_book_id,symbol,listed_date --format csv
 ```
 
 ## 仓库内附内容

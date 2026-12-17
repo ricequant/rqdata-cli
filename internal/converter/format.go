@@ -1,63 +1,68 @@
 package converter
 
 import (
-	"bytes"
+	"bufio"
 	"encoding/csv"
 	"encoding/json"
-	"strings"
+	"io"
 )
 
-func filterFields(records []map[string]string, fields []string) []map[string]string {
-	var filtered []map[string]string
-	for _, record := range records {
-		newRecord := make(map[string]string)
-		for _, field := range fields {
-			if val, ok := record[field]; ok {
-				newRecord[field] = val
-			}
+func writeCSV(out io.Writer, header []string, next readRow) error {
+	w := csv.NewWriter(out)
+	if err := w.Write(header); err != nil {
+		return err
+	}
+	for {
+		row, err := next()
+		if err == io.EOF {
+			break
 		}
-		filtered = append(filtered, newRecord)
-	}
-	return filtered
-}
-
-func toCSV(records []map[string]string) string {
-	if len(records) == 0 {
-		return ""
-	}
-
-	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-
-	// 写入表头
-	var headers []string
-	for k := range records[0] {
-		headers = append(headers, k)
-	}
-	w.Write(headers)
-
-	// 写入数据
-	for _, record := range records {
-		var row []string
-		for _, h := range headers {
-			row = append(row, record[h])
+		if err != nil {
+			return err
 		}
-		w.Write(row)
+		if err := w.Write(row); err != nil {
+			return err
+		}
 	}
 	w.Flush()
-	return buf.String()
+	return w.Error()
 }
 
-func toJSON(records []map[string]string) (string, error) {
-	data, err := json.MarshalIndent(records, "", "  ")
-	return string(data), err
-}
-
-func toNDJSON(records []map[string]string) (string, error) {
-	var lines []string
-	for _, record := range records {
-		data, _ := json.Marshal(record)
-		lines = append(lines, string(data))
+func writeJSON(out io.Writer, header []string, next readRow, array bool) error {
+	w := bufio.NewWriter(out)
+	record := make(map[string]string, len(header))
+	first := true
+	if array {
+		w.WriteByte('[')
 	}
-	return strings.Join(lines, "\n"), nil
+	for {
+		row, err := next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		for i, key := range header {
+			record[key] = row[i]
+		}
+		data, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		if array && !first {
+			w.WriteByte(',')
+		}
+		if _, err := w.Write(data); err != nil {
+			return err
+		}
+		if !array {
+			w.WriteByte('\n')
+		}
+		first = false
+	}
+	if array {
+		w.WriteString("]\n")
+	}
+	return w.Flush()
 }

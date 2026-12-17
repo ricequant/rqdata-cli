@@ -48,7 +48,7 @@ func TestCallAPIWithAuth(t *testing.T) {
 			})
 			c.getToken = func() (string, error) { return "cached-token", tc.tokenError }
 			c.getFreshToken = func() (string, error) { refreshes++; return "fresh-token", tc.refreshError }
-			response, err := c.CallAPI("some_api", nil)
+			response, err := readResponse(c.CallAPI("some_api", nil))
 			if (err != nil) != tc.wantError || calls != tc.wantCalls || refreshes != tc.wantRefresh {
 				t.Fatalf("error = %v, calls = %d, refreshes = %d", err, calls, refreshes)
 			}
@@ -110,7 +110,7 @@ func TestAPIKeyMode(t *testing.T) {
 				t.Fatal("unexpected token refresh")
 				return "", nil
 			}
-			response, err := c.CallAPI("some_api", nil)
+			response, err := readResponse(c.CallAPI("some_api", nil))
 			if calls != 1 || (err != nil) != (tc.status != 200) {
 				t.Fatalf("calls = %d, error = %v", calls, err)
 			}

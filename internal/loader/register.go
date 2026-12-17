@@ -4,23 +4,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func RegisterAll(root *cobra.Command) error {
-	if err := Load(); err != nil {
-		return err
-	}
-
+func (config Config) RegisterAll(root *cobra.Command) {
 	for _, group := range config.Groups {
 		registerGroup(root, &group)
 	}
-	return nil
 }
 
 func registerGroup(parent *cobra.Command, group *Group) {
 	groupCmd := &cobra.Command{
 		Use:   group.Name,
 		Short: group.Description,
-		Run: func(cmd *cobra.Command, args []string) {
-			cmd.Help()
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
 		},
 	}
 

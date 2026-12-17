@@ -1,17 +1,17 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/ricequant/rqdata-cli/internal/converter"
+	"github.com/ricequant/rqdata-cli/internal/query"
 	"github.com/spf13/cobra"
 )
 
-func newCallCommand(callAPI func(string, map[string]interface{}) (string, error)) *cobra.Command {
+func newCallCommand(callAPI query.CallAPI) *cobra.Command {
 	var payload, format string
+	var columns []string
 	command := &cobra.Command{
 		Use:   "call <method>",
 		Short: "通过 HTTP 接口直接调用任意 RQData API",
@@ -24,40 +24,23 @@ func newCallCommand(callAPI func(string, map[string]interface{}) (string, error)
 			if strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("API method must not be empty")
 			}
-			switch format {
-			case "raw", "csv", "json", "ndjson":
-			default:
-				return fmt.Errorf("unsupported format %q: use raw, csv, json or ndjson", format)
+			if format == "raw" && c.Flags().Changed("select") {
+				return fmt.Errorf("--select cannot be used with --format raw")
 			}
-			var params map[string]interface{}
-			decoder := json.NewDecoder(strings.NewReader(payload))
-			decoder.UseNumber()
-			if err := decoder.Decode(&params); err != nil {
-				return fmt.Errorf("invalid payload: %w", err)
+			if format != "raw" {
+				if err := converter.ValidateFormat(format); err != nil {
+					return err
+				}
 			}
-			if params == nil {
-				return fmt.Errorf("payload must be a JSON object")
-			}
-			if err := decoder.Decode(new(interface{})); err != io.EOF {
-				return fmt.Errorf("payload must contain a single JSON object")
-			}
-			response, err := callAPI(args[0], params)
+			params, err := query.ParsePayload(payload)
 			if err != nil {
 				return err
 			}
-			if format == "raw" {
-				_, err = io.WriteString(c.OutOrStdout(), response)
-				return err
-			}
-			output, err := converter.Convert(response, format, nil)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(c.OutOrStdout(), output)
-			return err
+			return query.Run(c.OutOrStdout(), callAPI, args[0], params, format, columns...)
 		},
 	}
 	command.Flags().StringVar(&payload, "payload", "{}", "API 参数（JSON 对象），默认无参数")
+	command.Flags().StringSliceVar(&columns, "select", nil, "本地筛选输出列，多个列名用逗号分隔")
 	command.Flags().StringVar(&format, "format", "ndjson", "输出格式：ndjson/json/csv/raw；raw 原样输出，其余用于 CSV 响应")
 	return command
 }

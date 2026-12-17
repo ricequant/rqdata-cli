@@ -1,22 +1,20 @@
 package loader
 
 import (
-	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/ricequant/rqdata-cli/internal/configs"
 )
 
-func ListCommands() (string, error) {
-	if err := Load(); err != nil {
-		return "", err
-	}
-
+func (config Config) ListCommands() []string {
 	var paths []string
 	for _, group := range config.Groups {
 		collectPaths(&group, "", &paths)
 	}
 
-	data, _ := json.MarshalIndent(paths, "", "  ")
-	return string(data), nil
+	return paths
 }
 
 func collectPaths(group *Group, prefix string, paths *[]string) {
@@ -36,23 +34,17 @@ func collectPaths(group *Group, prefix string, paths *[]string) {
 	}
 }
 
-func GetSchema(apiMethod string) (string, error) {
-	if err := Load(); err != nil {
-		return "", err
+func writeSchema(out io.Writer, apiMethod string) error {
+	var schema map[string]json.RawMessage
+	if err := readConfig("schema.json", configs.EmbeddedSchema, &schema); err != nil {
+		return err
 	}
-
-	if schema == nil {
-		return `{"error":"schema.json not found"}`, nil
+	entry, ok := schema[apiMethod]
+	if !ok {
+		return fmt.Errorf("schema not found for %s", apiMethod)
 	}
-
-	if s, ok := schema[apiMethod]; ok {
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		enc.Encode(s)
-		return buf.String(), nil
-	}
-
-	return `{"error":"schema not found for ` + apiMethod + `"}`, nil
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(entry)
 }

@@ -66,11 +66,12 @@ func TestCallCommandValidation(t *testing.T) {
 		{"method", "--payload", "[]"}, {"method", "--payload", "{"},
 		{"method", "--payload", "{} {}"}, {"method", "--payload", "{} trailing"},
 		{"method", "--format", "xml"},
+		{"method", "--format", "raw", "--select", "close"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			command := newCallCommand(func(string, map[string]interface{}) (string, error) {
+			command := newCallCommand(func(string, map[string]interface{}) (io.ReadCloser, error) {
 				t.Fatal("invalid input must not call the API")
-				return "", nil
+				return nil, nil
 			})
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)
@@ -85,11 +86,11 @@ func TestCallCommandValidation(t *testing.T) {
 func TestCallCommandOutput(t *testing.T) {
 	for _, format := range []string{"default", "raw", "csv", "json", "ndjson"} {
 		t.Run(format, func(t *testing.T) {
-			command := newCallCommand(func(method string, params map[string]interface{}) (string, error) {
+			command := newCallCommand(func(method string, params map[string]interface{}) (io.ReadCloser, error) {
 				if method != "method" || len(params) != 0 {
 					t.Fatalf("unexpected method or default payload: %s %v", method, params)
 				}
-				return "value\n42\n", nil
+				return io.NopCloser(strings.NewReader("value\n42\n")), nil
 			})
 			var output bytes.Buffer
 			command.SetOut(&output)
@@ -102,7 +103,7 @@ func TestCallCommandOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 			if format == "raw" || format == "csv" {
-				if strings.TrimSpace(output.String()) != "value\n42" {
+				if output.String() != "value\n42\n" {
 					t.Fatalf("unexpected CSV output: %q", output.String())
 				}
 			} else if (format == "default" || format == "ndjson") && output.String() != "{\"value\":\"42\"}\n" {
@@ -116,12 +117,31 @@ func TestCallCommandOutput(t *testing.T) {
 
 func TestCallCommandError(t *testing.T) {
 	want := errors.New("API 错误: HTTP 500")
-	command := newCallCommand(func(string, map[string]interface{}) (string, error) { return "", want })
+	command := newCallCommand(func(string, map[string]interface{}) (io.ReadCloser, error) { return nil, want })
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SilenceErrors, command.SilenceUsage = true, true
 	command.SetArgs([]string{"method"})
 	if err := command.Execute(); !errors.Is(err, want) || output.Len() != 0 {
 		t.Fatalf("error = %v, output = %q", err, output.String())
+	}
+}
+
+func TestCallSelect(t *testing.T) {
+	command := newCallCommand(func(method string, params map[string]any) (io.ReadCloser, error) {
+		data, err := json.Marshal(params)
+		if err != nil || string(data) != `{"fields":["open","close"]}` {
+			t.Fatalf("unexpected payload: %s, %v", data, err)
+		}
+		return io.NopCloser(strings.NewReader("date,open,close\n20261217,1,2\n")), nil
+	})
+	var out bytes.Buffer
+	command.SetOut(&out)
+	command.SetArgs([]string{"get_price", "--payload", `{"fields":["open","close"]}`, "--select", "close,date", "--format", "csv"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "close,date\n2,20261217\n" {
+		t.Fatalf("unexpected output: %q", out.String())
 	}
 }

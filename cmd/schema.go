@@ -1,30 +1,22 @@
 package cmd
 
 import (
-	"fmt"
+	"encoding/json"
 
 	"github.com/ricequant/rqdata-cli/internal/loader"
 	"github.com/spf13/cobra"
 )
 
-var schemaCmd = &cobra.Command{
-	Use:   "schema",
-	Short: "Schema 自省",
-}
-
-var listCmd = &cobra.Command{
-	Use:   "list",
-	Short: "列出所有命令",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		commands, err := loader.ListCommands()
-		if err != nil {
-			return err
-		}
-		fmt.Println(commands)
-		return nil
-	},
-}
-
-func init() {
-	schemaCmd.AddCommand(listCmd)
+func newSchemaCommand(config loader.Config) *cobra.Command {
+	schema := &cobra.Command{Use: "schema", Short: "Schema 自省"}
+	schema.AddCommand(&cobra.Command{
+		Use:   "list",
+		Short: "列出所有命令",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			return enc.Encode(config.ListCommands())
+		},
+	})
+	return schema
 }

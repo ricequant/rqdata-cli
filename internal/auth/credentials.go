@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zalando/go-keyring"
+	"golang.org/x/term"
 )
 
 type credentialsFile struct {
@@ -17,33 +17,26 @@ type credentialsFile struct {
 	Password string `json:"password"`
 }
 
-func loadCredentials() (string, string, error) {
-	// 1. RQDATAC_CONF / RQDATAC2_CONF 环境变量（tcp://user:pass@host:port）
-	for _, envKey := range []string{"RQDATAC_CONF", "RQDATAC2_CONF"} {
-		if u, p, err := parseRqdatacConf(os.Getenv(envKey)); err == nil {
-			return u, p, nil
+type credentials struct {
+	username, password, source string
+}
+
+func configuredCredentials() credentials {
+	for _, key := range []string{"RQDATAC_CONF", "RQDATAC2_CONF"} {
+		if u, p, err := parseRqdatacConf(os.Getenv(key)); err == nil {
+			return credentials{u, p, key}
 		}
 	}
-
-	// 2. RQDATA_USERNAME / RQDATA_PASSWORD 环境变量
-	if u := os.Getenv("RQDATA_USERNAME"); u != "" {
-		if p := os.Getenv("RQDATA_PASSWORD"); p != "" {
-			return u, p, nil
-		}
+	if u, p := os.Getenv("RQDATA_USERNAME"), os.Getenv("RQDATA_PASSWORD"); u != "" && p != "" {
+		return credentials{u, p, "RQDATA_USERNAME"}
 	}
-
-	// 3. Keyring（优先）
-	if u, p, err := loadFromKeyring(); err == nil {
-		return u, p, nil
+	if u, p, err := loadFromKeyring(); err == nil && u != "" && p != "" {
+		return credentials{u, p, "keyring"}
 	}
-
-	// 4. 凭证文件（降级）
-	if u, p, err := loadFromFile(); err == nil {
-		return u, p, nil
+	if u, p, err := loadFromFile(); err == nil && u != "" && p != "" {
+		return credentials{u, p, "file"}
 	}
-
-	// 5. 提示输入
-	return promptCredentials()
+	return credentials{}
 }
 
 func parseRqdatacConf(conf string) (string, string, error) {
@@ -123,33 +116,25 @@ func deleteFromFile() error {
 	return os.Remove(path)
 }
 
-func promptCredentials() (string, string, error) {
+func promptCredentials() (credentials, error) {
 	input := os.Stdin
-	shouldClose := false
-
-	// When stdin is redirected, read from the controlling terminal instead so
-	// interactive login still blocks for user input.
-	if stat, err := os.Stdin.Stat(); err == nil && (stat.Mode()&os.ModeCharDevice) == 0 {
+	if !term.IsTerminal(int(input.Fd())) {
 		tty, err := os.Open("/dev/tty")
 		if err != nil {
-				return "", "", fmt.Errorf("无法读取交互式输入: stdin 不是终端，且打开 /dev/tty 失败: %w", err)
+			return credentials{}, fmt.Errorf("无法读取交互式输入: %w", err)
 		}
+		defer tty.Close()
 		input = tty
-		shouldClose = true
 	}
-	if shouldClose {
-		defer input.Close()
-	}
-
-	reader := bufio.NewReader(input)
-
 	fmt.Fprint(os.Stderr, "license: ")
-	license, err := reader.ReadString('\n')
-	if err != nil {
-		return "", "", fmt.Errorf("读取 license 失败: %w", err)
-	}
-	license = strings.TrimSpace(license)
+	data, err := term.ReadPassword(int(input.Fd()))
 	fmt.Fprintln(os.Stderr)
-
-	return "license", license, nil
+	if err != nil {
+		return credentials{}, fmt.Errorf("读取 license 失败: %w", err)
+	}
+	license := strings.TrimSpace(string(data))
+	if license == "" {
+		return credentials{}, fmt.Errorf("license 不能为空")
+	}
+	return credentials{"license", license, "prompt"}, nil
 }

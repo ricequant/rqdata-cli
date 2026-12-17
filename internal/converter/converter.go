@@ -1,67 +1,93 @@
 package converter
 
 import (
+	"bufio"
 	"encoding/csv"
-	"strings"
+	"fmt"
+	"io"
+	"slices"
 )
 
-func Convert(csvData, format string, fields []string) (string, error) {
-	records, err := parseCSV(csvData)
+func ValidateFormat(format string) error {
+	switch format {
+	case "ndjson", "json", "csv":
+		return nil
+	default:
+		return fmt.Errorf("unsupported format %q: use ndjson, json or csv", format)
+	}
+}
+
+// Write converts one CSV record at a time. Unfiltered CSV retains the original
+// quoting, line endings and header, even for an empty result set.
+func Write(out io.Writer, in io.Reader, format string, columns ...string) error {
+	if format == "csv" && len(columns) == 0 {
+		_, err := io.Copy(out, in)
+		return err
+	}
+	r := csv.NewReader(in)
+	header, err := r.Read()
+	if err == io.EOF {
+		if format == "json" {
+			_, err = io.WriteString(out, "[]\n")
+			return err
+		}
+		return nil
+	}
 	if err != nil {
-		return "", err
+		return err
 	}
-
-	if len(fields) > 0 {
-		records = filterFields(records, fields)
-	}
-
-	switch format {
-	case "csv":
-		return toCSV(records), nil
-	case "json":
-		return toJSON(records)
-	case "ndjson":
-		return toNDJSON(records)
-	default:
-		return toNDJSON(records)
-	}
+	r.ReuseRecord = true
+	return writeRows(out, header, r.Read, format, columns)
 }
 
-// ConvertRecords converts records directly without parsing CSV
-func ConvertRecords(records []map[string]string, format string, fields []string) (string, error) {
-	if len(fields) > 0 {
-		records = filterFields(records, fields)
+// WriteColumn handles local single-column data without interpreting values as CSV.
+func WriteColumn(out io.Writer, name string, in io.Reader, format string, columns ...string) error {
+	if err := ValidateFormat(format); err != nil {
+		return err
 	}
-
-	switch format {
-	case "csv":
-		return toCSV(records), nil
-	case "json":
-		return toJSON(records)
-	case "ndjson":
-		return toNDJSON(records)
-	default:
-		return toNDJSON(records)
-	}
-}
-
-func parseCSV(data string) ([]map[string]string, error) {
-	r := csv.NewReader(strings.NewReader(data))
-	rows, err := r.ReadAll()
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-
-	headers := rows[0]
-	var records []map[string]string
-	for _, row := range rows[1:] {
-		record := make(map[string]string)
-		for i, val := range row {
-			if i < len(headers) {
-				record[headers[i]] = val
+	scanner := bufio.NewScanner(in)
+	next := func() ([]string, error) {
+		for scanner.Scan() {
+			if value := scanner.Text(); value != "" {
+				return []string{value}, nil
 			}
 		}
-		records = append(records, record)
+		if err := scanner.Err(); err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
 	}
-	return records, nil
+	return writeRows(out, []string{name}, next, format, columns)
+}
+
+type readRow func() ([]string, error)
+
+func writeRows(out io.Writer, header []string, next readRow, format string, columns []string) error {
+	if len(columns) > 0 {
+		// Resolve column positions once and reuse the projected row for the stream.
+		indexes := make([]int, len(columns))
+		for i, name := range columns {
+			indexes[i] = slices.Index(header, name)
+			if indexes[i] < 0 {
+				return fmt.Errorf("--select: unknown column %q", name)
+			}
+		}
+		header = columns
+		read := next
+		selected := make([]string, len(columns))
+		next = func() ([]string, error) {
+			row, err := read()
+			if err != nil {
+				return nil, err
+			}
+			for i, j := range indexes {
+				selected[i] = row[j]
+			}
+			return selected, nil
+		}
+	}
+	if format == "csv" {
+		return writeCSV(out, header, next)
+	}
+	return writeJSON(out, header, next, format == "json")
 }

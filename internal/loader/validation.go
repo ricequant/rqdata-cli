@@ -2,6 +2,7 @@ package loader
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/ricequant/rqdata-cli/internal/validator"
 )
@@ -50,25 +51,28 @@ func validateIDs(payload map[string]interface{}, validatorType string) error {
 }
 
 func validateDates(payload map[string]interface{}) error {
-	dateFields := []string{"start_date", "end_date", "date"}
-	for _, field := range dateFields {
-		if val, ok := payload[field]; ok {
-			if dateStr, ok := val.(string); ok {
-				if err := validator.ValidateDate(dateStr); err != nil {
-					return err
-				}
-				payload[field] = validator.DateToAPIFormat(dateStr)
-			}
+	var start, end time.Time
+	for _, field := range []string{"start_date", "end_date", "date"} {
+		value, ok := payload[field].(string)
+		if !ok {
+			continue
+		}
+		date, err := validator.ParseDate(value)
+		if err != nil {
+			return err
+		}
+		if len(value) == len(time.DateOnly) {
+			payload[field] = date.Format("20060102")
+		}
+		switch field {
+		case "start_date":
+			start = date
+		case "end_date":
+			end = date
 		}
 	}
-
-	// 检查日期范围
-	if start, ok := payload["start_date"].(string); ok {
-		if end, ok := payload["end_date"].(string); ok {
-			if start > end {
-				return fmt.Errorf("start_date must be <= end_date")
-			}
-		}
+	if !end.IsZero() && start.After(end) {
+		return fmt.Errorf("start_date must be <= end_date")
 	}
 	return nil
 }

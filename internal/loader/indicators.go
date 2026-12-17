@@ -2,7 +2,6 @@ package loader
 
 import (
 	_ "embed"
-	"fmt"
 	"strings"
 
 	"github.com/ricequant/rqdata-cli/internal/converter"
@@ -14,30 +13,15 @@ var econFactors string
 
 func registerIndicatorsCommand(parent *cobra.Command) {
 	var format string
-	var fields []string
-
+	var columns []string
 	cmdObj := &cobra.Command{
 		Use:   "indicators",
 		Short: "宏观指标列表",
 		RunE: func(c *cobra.Command, args []string) error {
-			lines := strings.Split(strings.TrimSpace(econFactors), "\n")
-			var records []map[string]string
-			for _, line := range lines {
-				if line != "" {
-					records = append(records, map[string]string{"indicator": line})
-				}
-			}
-			output, err := converter.ConvertRecords(records, format, fields)
-			if err != nil {
-				return err
-			}
-			fmt.Println(output)
-			return nil
+			return converter.WriteColumn(c.OutOrStdout(), "indicator", strings.NewReader(econFactors), format, columns...)
 		},
 	}
-
+	cmdObj.Flags().StringSliceVar(&columns, "select", nil, "本地筛选输出列，多个列名用逗号分隔")
 	cmdObj.Flags().StringVar(&format, "format", "ndjson", "输出格式：ndjson/json/csv")
-	cmdObj.Flags().StringSliceVar(&fields, "fields", nil, "限制返回字段")
-
 	parent.AddCommand(cmdObj)
 }

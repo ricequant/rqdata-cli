@@ -122,7 +122,7 @@ rqdata <group> <subgroup?> <command> --payload '{...}'
 
 - `--payload`：请求参数，必填
 - `--format`：输出格式，默认 `ndjson`，可选 `json`、`csv`
-- `--fields`：限制返回字段
+- `--select`：在本地筛选输出列，多个列名用逗号分隔
 - `--schema`：查看当前命令的 schema
 
 查看命令树：
@@ -252,14 +252,12 @@ rqdata options greeks --schema
 rqdata stock hk financial --schema
 ```
 
-### 用 `--fields` 缩小返回结果
+### 从 A 股列表中选取需要的字段
+
+查询 A 股列表，用 `--select` 只输出股票代码、股票简称和上市日期。CSV 按指定的列顺序输出。
 
 ```bash
-rqdata stock cn shares --payload '{
-  "order_book_ids": ["000001.XSHE"],
-  "start_date": "2024-01-01",
-  "end_date": "2024-12-31"
-}' --fields total_a,total_circulation_a --format json
+rqdata stock cn list --payload '{}' --select order_book_id,symbol,listed_date --format csv
 ```
 
 ### 配合 `jq` 做简单处理

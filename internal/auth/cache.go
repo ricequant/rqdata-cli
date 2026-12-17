@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 func loadTokenCache() (*TokenCache, error) {
@@ -27,15 +26,13 @@ func loadTokenCache() (*TokenCache, error) {
 func saveTokenCache(cache TokenCache) error {
 	home, _ := os.UserHomeDir()
 	dir := filepath.Join(home, ".rqdata")
-	os.MkdirAll(dir, 0700)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
 
 	path := filepath.Join(home, tokenFile)
 	data, _ := json.Marshal(cache)
 	return os.WriteFile(path, data, 0600)
-}
-
-func isValid(cache *TokenCache) bool {
-	return time.Now().Before(cache.ExpiresAt)
 }
 
 func clearTokenCache() error {
