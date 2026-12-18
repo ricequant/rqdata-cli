@@ -15,7 +15,11 @@ var ErrUnauthorized = errors.New("401 unauthorized")
 
 // CallAPI selects API key or token authentication and handles token expiry.
 func (c *Client) CallAPI(method string, params map[string]interface{}) (io.ReadCloser, error) {
-	if apiKey := configs.APIKey(); apiKey != "" {
+	apiKey, err := configs.APIKey()
+	if err != nil {
+		return nil, err
+	}
+	if apiKey != "" {
 		return c.request(method, params, "apikey", apiKey)
 	}
 

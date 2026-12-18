@@ -47,9 +47,11 @@ export RQDATAH_USE_APIKEY=1
 export RQDATAH_APIKEY="your_api_key"
 ```
 
-上述两个条件同时满足时，数据请求以 `apikey` 请求头替代 `token`，跳过认证及 token 缓存；401 直接报错，不刷新 token。不启用或 key 为空时，继续使用以下 token 认证流程。使用 token 时，切换服务后执行 `rqdata auth login` 刷新缓存。
+设置 `RQDATAH_USE_APIKEY=1` 后，必须提供非空的 `RQDATAH_APIKEY`。密钥未设置、为空或仅含空白字符时，数据请求和 `rqdata auth status` 会直接报错，不会回退到 token 认证。
 
-token 模式按以下优先级查找凭证：
+API key 模式下，所有数据请求（含 `call`）使用 `apikey` 请求头，跳过 token 缓存和账号认证。收到 HTTP 401 时直接报错，不重试。
+
+`RQDATAH_USE_APIKEY` 未设置或不等于 `1` 时，CLI 使用 token 认证，按以下优先级加载凭证。
 
 1. `RQDATAC_CONF` / `RQDATAC2_CONF`
 2. `RQDATA_USERNAME` / `RQDATA_PASSWORD`

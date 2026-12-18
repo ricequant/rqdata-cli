@@ -63,10 +63,17 @@ func TestCacheScope(t *testing.T) {
 	if _, err := loadTokenCache(); err == nil {
 		t.Fatal("rejected token still cached")
 	}
+}
 
+func TestAPIKeyStatus(t *testing.T) {
+	t.Setenv("RQDATAC_CONF", "tcp://license:one@example.com")
 	t.Setenv("RQDATAH_USE_APIKEY", "1")
+	t.Setenv("RQDATAH_APIKEY", "")
+	if _, err := Status(); err == nil || !strings.Contains(err.Error(), "RQDATAH_APIKEY") {
+		t.Fatalf("expected API key configuration error, got %v", err)
+	}
 	t.Setenv("RQDATAH_APIKEY", "secret-value")
-	status, err = Status()
+	status, err := Status()
 	if err != nil || !strings.Contains(status, "RQDATAH_APIKEY") || strings.Contains(status, "secret-value") || strings.Contains(status, "license") {
 		t.Fatal(status, err)
 	}

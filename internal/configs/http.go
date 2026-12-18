@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -17,11 +18,16 @@ func EndpointURL(path string) string {
 	return strings.TrimRight(baseURL, "/") + path
 }
 
-func APIKey() string {
-	if os.Getenv("RQDATAH_USE_APIKEY") == "1" {
-		return os.Getenv("RQDATAH_APIKEY")
+// APIKey returns an empty key without an error only in token mode.
+func APIKey() (string, error) {
+	if os.Getenv("RQDATAH_USE_APIKEY") != "1" {
+		return "", nil
 	}
-	return ""
+	key := os.Getenv("RQDATAH_APIKEY")
+	if strings.TrimSpace(key) == "" {
+		return "", errors.New("RQDATAH_USE_APIKEY=1 时必须设置非空的 RQDATAH_APIKEY")
+	}
+	return key, nil
 }
 
 func NewHTTPClient() *http.Client {

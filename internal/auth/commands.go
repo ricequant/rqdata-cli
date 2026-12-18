@@ -41,7 +41,11 @@ func Logout() error {
 
 func Status() (string, error) {
 	status := map[string]any{"credentials": "none", "token_cached": false}
-	if configs.APIKey() != "" {
+	apiKey, err := configs.APIKey()
+	if err != nil {
+		return "", err
+	}
+	if apiKey != "" {
 		status["credentials"] = "RQDATAH_APIKEY"
 	} else {
 		c := configuredCredentials()
