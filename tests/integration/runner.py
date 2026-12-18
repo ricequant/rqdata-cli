@@ -1,155 +1,114 @@
-#!/home/lhz/.miniconda3/envs/zz1000/bin/python
-"""集成测试执行器"""
-import os
-import sys
+#!/usr/bin/env python3
+"""Compare CLI and rqdatac row counts for the cases in cases.json."""
+
+import argparse
+import ast
 import json
+import os
 import subprocess
-import rqdatac
-import pandas as pd
-from datetime import datetime
-from typing import Dict, List, Any, Tuple, Optional
+import sys
+from pathlib import Path
 
-CLI_PATH = "./rqdata"
+CASES = Path(__file__).with_name("cases.json")
+ROOT = CASES.resolve().parents[2]
+CLI = ROOT / ("rqdata.exe" if os.name == "nt" else "rqdata")
 
-def run_command(cmd: str, payload: Dict, format: str = "json", timeout: int = 30) -> Optional[Dict]:
-    """执行 CLI 命令并返回结果"""
-    try:
-        args = [CLI_PATH] + cmd.split() + ['--payload', json.dumps(payload), '--format', format]
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
-        if result.returncode != 0:
-            return {'error': result.stderr or result.stdout}
+def init_rqdatac():
+    import rqdatac
 
-        output = result.stdout.strip()
-        if not output:
-            return {'data': []}
-
-        parsed = json.loads(output)
-        if isinstance(parsed, dict) and 'data' in parsed:
-            return {'data': parsed['data']}
-        elif isinstance(parsed, list):
-            return {'data': parsed}
-        else:
-            return {'data': [parsed]}
-    except subprocess.TimeoutExpired:
-        return {'error': 'Timeout'}
-    except json.JSONDecodeError as e:
-        return {'error': f'JSON decode error: {e}'}
-    except Exception as e:
-        return {'error': str(e)}
-
-def compare_results(cli_data: Any, python_data: Any) -> Tuple[bool, str]:
-    """对比 CLI 和 Python API 结果"""
-    try:
-        # 转换 Python 数据
-        if isinstance(python_data, pd.DataFrame):
-            python_data = python_data.to_dict('records')
-        elif isinstance(python_data, pd.Series):
-            python_data = python_data.tolist()
-
-        # 对比行数
-        cli_rows = len(cli_data) if isinstance(cli_data, list) else 1
-        py_rows = len(python_data) if isinstance(python_data, list) else 1
-
-        if cli_rows != py_rows:
-            return False, f"行数不匹配: CLI={cli_rows}, Python={py_rows}"
-
-        return True, "通过"
-    except Exception as e:
-        return False, f"对比失败: {e}"
-
-class TestRunner:
-    def __init__(self, cases_file: str):
-        with open(cases_file, 'r', encoding='utf-8') as f:
-            self.cases = json.load(f)
-        self.results = []
-        self._init_rqdata()
-
-    def _init_rqdata(self):
-        username = os.getenv('RQDATA_USERNAME')
-        password = os.getenv('RQDATA_PASSWORD')
-
-        # 如果环境变量未设置，尝试从凭证文件读取
+    if os.getenv("RQDATAC_CONF") or os.getenv("RQDATAC2_CONF"):
+        rqdatac.init()
+    else:
+        username = os.getenv("RQDATA_USERNAME")
+        password = os.getenv("RQDATA_PASSWORD")
         if not username or not password:
-            cred_file = os.path.expanduser('~/.rqdata/credentials')
-            if os.path.exists(cred_file):
-                try:
-                    with open(cred_file, 'r') as f:
-                        creds = json.load(f)
-                        username = creds.get('username')
-                        password = creds.get('password')
-                except:
-                    pass
-
-        if not username or not password:
-            print("❌ 错误：请设置 RQDATA_USERNAME 和 RQDATA_PASSWORD 或运行 rqdata auth login")
-            sys.exit(1)
-
+            path = Path.home() / ".rqdata" / "credentials"
+            creds = json.loads(path.read_text(encoding="utf-8"))
+            username, password = creds["username"], creds["password"]
         rqdatac.init(username, password)
-        print("✅ RQData 初始化成功")
+    return rqdatac
 
-    def run_suite(self, suite_name: str = None, priority: str = None):
-        """运行测试套件"""
-        total = passed = failed = 0
 
-        for suite, cases in self.cases['suites'].items():
-            if suite_name and suite != suite_name:
-                continue
+def cli_rows(case):
+    args = [str(CLI), *case["cmd"].split(), "--payload", json.dumps(case["payload"]), "--format", "json"]
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"CLI 退出码 {result.returncode}")
+    rows = json.loads(result.stdout)
+    if not isinstance(rows, list):
+        raise ValueError("CLI 未返回 JSON 数组")
+    return len(rows)
 
-            print(f"\n{'='*60}")
-            print(f"测试套件: {suite.upper()}")
-            print('='*60)
 
-            for case in cases:
-                if priority and case.get('priority') != priority:
-                    continue
+def python_rows(rqdatac, expression):
+    # Cases contain a single rqdatac call with literal arguments.
+    call = ast.parse(expression, mode="eval").body
+    if not isinstance(call, ast.Call):
+        raise ValueError("需要 rqdatac 函数调用")
+    path = []
+    node = call.func
+    while isinstance(node, ast.Attribute) and not node.attr.startswith("_"):
+        path.append(node.attr)
+        node = node.value
+    if not path or not isinstance(node, ast.Name) or node.id != "rqdatac":
+        raise ValueError("仅支持 rqdatac 公共方法")
+    method = rqdatac
+    for name in reversed(path):
+        method = getattr(method, name)
+    args = [ast.literal_eval(arg) for arg in call.args]
+    kwargs = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
+    result = method(*args, **kwargs)
+    if result is None:
+        return 0
+    if isinstance(result, (list, tuple)) or hasattr(result, "shape") and result.shape:
+        return len(result)
+    return 1
 
-                total += 1
-                result = self._run_case(case)
-                self.results.append(result)
 
-                if result['passed']:
-                    passed += 1
-                    print(f"✅ {case['id']}: {case['name']}")
-                else:
-                    failed += 1
-                    print(f"❌ {case['id']}: {case['name']}")
-                    print(f"   {result['message']}")
+def check_case(rqdatac, case):
+    actual = cli_rows(case)
+    minimum = case["validate"]["min_rows"]
+    if actual < minimum:
+        raise ValueError(f"CLI 返回 {actual} 行，至少需要 {minimum} 行")
+    expected = python_rows(rqdatac, case["python"])
+    if actual != expected:
+        raise ValueError(f"行数不匹配，CLI={actual}, Python={expected}")
 
-        print(f"\n{'='*60}")
-        print(f"总计: {total} | 通过: {passed} | 失败: {failed}")
-        print('='*60)
 
-        return passed, failed
-
-    def _run_case(self, case: Dict) -> Dict:
-        """运行单个测试用例"""
-        try:
-            # 执行 CLI
-            cli_result = run_command(case['cmd'], case['payload'])
-            if 'error' in cli_result:
-                return {'id': case['id'], 'passed': False, 'message': f"CLI错误: {cli_result['error']}"}
-
-            # 执行 Python API
-            env = {'rqdatac': rqdatac}
-            exec(f"result = {case['python']}", env)
-            python_result = env['result']
-
-            # 对比结果
-            passed, message = compare_results(cli_result['data'], python_result)
-
-            return {'id': case['id'], 'passed': passed, 'message': message}
-        except Exception as e:
-            return {'id': case['id'], 'passed': False, 'message': f"异常: {e}"}
-
-if __name__ == '__main__':
-    import argparse
-    parser = argparse.ArgumentParser(description='RQData CLI 集成测试')
-    parser.add_argument('--suite', help='指定测试套件')
-    parser.add_argument('--priority', choices=['P0', 'P1', 'P2'], help='按优先级过滤')
+def main():
+    suites = json.loads(CASES.read_text(encoding="utf-8"))["suites"]
+    parser = argparse.ArgumentParser(description="对比 RQData CLI 和 rqdatac 返回的行数")
+    parser.add_argument("--suite", choices=sorted(suites))
+    parser.add_argument("--priority", choices=["P0", "P1", "P2"])
     args = parser.parse_args()
+    cases = [
+        case for suite, group in suites.items()
+        if not args.suite or args.suite == suite
+        for case in group if not args.priority or args.priority == case["priority"]
+    ]
+    if not cases:
+        parser.error("没有匹配的测试用例")
+    if not CLI.is_file():
+        parser.error("请先运行 ./build.sh 构建 rqdata")
+    try:
+        rqdatac = init_rqdatac()
+    except Exception as exc:
+        parser.error(f"rqdatac 初始化失败，请检查安装和凭证配置 ({type(exc).__name__})")
 
-    runner = TestRunner('tests/integration/cases.json')
-    passed, failed = runner.run_suite(args.suite, args.priority)
+    failed = 0
+    for case in cases:
+        label = f"{case['id']} {case['name']}"
+        try:
+            check_case(rqdatac, case)
+        except Exception as exc:
+            failed += 1
+            print(f"失败 {label} — {exc}")
+        else:
+            print(f"通过 {label}")
+    print(f"总计 {len(cases)} | 通过 {len(cases) - failed} | 失败 {failed}")
+    return int(failed > 0)
 
-    sys.exit(0 if failed == 0 else 1)
+
+if __name__ == "__main__":
+    sys.exit(main())

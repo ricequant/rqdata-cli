@@ -51,7 +51,9 @@ func TestCLIHTTP400(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			process := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCLIHTTP400$")
-			process.Env = append(os.Environ(),
+			home := t.TempDir()
+			process.Dir = home
+			process.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home,
 				"RQDATA_CLI_TEST_HTTP400=1", "RQDATA_CLI_TEST_COMMAND="+command,
 				"RQDATAH_BASE_URL="+server.URL, "RQDATAH_USE_APIKEY=1", "RQDATAH_APIKEY=test-key")
 			var stdout, stderr bytes.Buffer

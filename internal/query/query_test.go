@@ -14,7 +14,7 @@ func TestPayload(t *testing.T) {
 	if err != nil || params["id"] != json.Number("9007199254740993") || params["method"] != "custom" {
 		t.Fatalf("%v: %v", params, err)
 	}
-	for _, input := range []string{"", "null", "[]", "{} {}", "{} trailing"} {
+	for _, input := range []string{"", "{", "null", "[]", "{} {}", "{} trailing"} {
 		if _, err := ParsePayload(input); err == nil {
 			t.Errorf("accepted %q", input)
 		}
