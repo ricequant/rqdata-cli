@@ -1,6 +1,6 @@
 {
   "name": "@ricequant2026/rqdata-cli",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "RQData CLI for AI agents and quantitative research",
   "license": "MIT",
   "bin": {
@@ -15,11 +15,11 @@
     "CHANGELOG.md"
   ],
   "optionalDependencies": {
-    "@ricequant2026/rqdata-cli-linux-x64": "1.0.7",
-    "@ricequant2026/rqdata-cli-linux-arm64": "1.0.7",
-    "@ricequant2026/rqdata-cli-darwin-x64": "1.0.7",
-    "@ricequant2026/rqdata-cli-darwin-arm64": "1.0.7",
-    "@ricequant2026/rqdata-cli-win32-x64": "1.0.7"
+    "@ricequant2026/rqdata-cli-linux-x64": "1.0.8",
+    "@ricequant2026/rqdata-cli-linux-arm64": "1.0.8",
+    "@ricequant2026/rqdata-cli-darwin-x64": "1.0.8",
+    "@ricequant2026/rqdata-cli-darwin-arm64": "1.0.8",
+    "@ricequant2026/rqdata-cli-win32-x64": "1.0.8"
   },
   "scripts": {
     "version:set": "node scripts/set-version.js",
