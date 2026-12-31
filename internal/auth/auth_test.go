@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"github.com/ricequant/rqdata-cli/internal/configs"
 )
 
 func TestCacheScope(t *testing.T) {
@@ -30,12 +32,16 @@ func TestCacheScope(t *testing.T) {
 	})
 	check := func(want int) {
 		t.Helper()
-		got, err := GetToken()
+		base, err := configs.BaseURL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := GetToken(base)
 		if err != nil || got != fmt.Sprintf("token-%d", want) || calls != want {
 			t.Fatalf("got %q after %d auth requests: %v", got, calls, err)
 		}
 	}
-	if err := saveTokenCache(TokenCache{Token: "legacy", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := saveLocal("https://example.com/a", tokenFile, TokenCache{Token: "legacy", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	check(1)
@@ -50,30 +56,31 @@ func TestCacheScope(t *testing.T) {
 	t.Setenv("RQDATAC_CONF", "tcp://license:two@example.com")
 	check(5)
 	check(5)
-	status, err := Status()
+	status, err := Status("https://example.com/b")
 	if err != nil || !strings.Contains(status, `"token_valid": true`) || !strings.Contains(status, "RQDATAC_CONF") {
 		t.Fatal(status, err)
 	}
 	http.DefaultTransport = authTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
 	})
-	if _, err := GetFreshToken(); err == nil {
+	if _, err := GetFreshToken("https://example.com/b"); err == nil {
 		t.Fatal("expected failed refresh")
 	}
-	if _, err := loadTokenCache(); err == nil {
+	if _, err := loadTokenCache("https://example.com/b"); err == nil {
 		t.Fatal("rejected token still cached")
 	}
 }
 
 func TestAPIKeyStatus(t *testing.T) {
+	t.Setenv("RQDATAH_BASE_URL", "https://example.com/b")
 	t.Setenv("RQDATAC_CONF", "tcp://license:one@example.com")
 	t.Setenv("RQDATAH_USE_APIKEY", "1")
 	t.Setenv("RQDATAH_APIKEY", "")
-	if _, err := Status(); err == nil || !strings.Contains(err.Error(), "RQDATAH_APIKEY") {
+	if _, err := Status("https://example.com/b"); err == nil || !strings.Contains(err.Error(), "RQDATAH_APIKEY") {
 		t.Fatalf("expected API key configuration error, got %v", err)
 	}
 	t.Setenv("RQDATAH_APIKEY", "secret-value")
-	status, err := Status()
+	status, err := Status("https://example.com/b")
 	if err != nil || !strings.Contains(status, "RQDATAH_APIKEY") || strings.Contains(status, "secret-value") || strings.Contains(status, "license") {
 		t.Fatal(status, err)
 	}
@@ -87,7 +94,7 @@ func TestInvalidTokenResponse(t *testing.T) {
 		http.DefaultTransport = authTransport(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(body)}, nil
 		})
-		if token, err := authenticate("alice", "dummy"); err == nil || token != "" {
+		if token, err := authenticate("https://example.com", "alice", "dummy"); err == nil || token != "" {
 			t.Errorf("token=%q err=%v", token, err)
 		}
 	}
@@ -105,7 +112,7 @@ func TestRedirectDoesNotForwardCredentials(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 307, Header: http.Header{"Location": {"https://other.example.com/auth"}}, Body: http.NoBody}, nil
 	})
-	if _, err := authenticate("alice", "dummy"); err == nil || calls != 1 {
+	if _, err := authenticate("https://example.com", "alice", "dummy"); err == nil || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }

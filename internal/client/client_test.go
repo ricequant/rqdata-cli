@@ -35,7 +35,7 @@ func TestRequestsUseBaseURL(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
 	})
 	params := map[string]interface{}{"value": "test-value", "method": "parameter-method", "m": "must-not-override-api-name"}
-	c.getToken = func() (string, error) { return "test-token", nil }
+	c.getToken = func(string) (string, error) { return "test-token", nil }
 	result, err := readResponse(c.CallAPI("test_method", params))
 	if err != nil || result != `{"ok":true}` {
 		t.Fatalf("CallAPI() = %q, %v", result, err)

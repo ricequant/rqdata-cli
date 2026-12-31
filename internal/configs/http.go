@@ -3,6 +3,7 @@ package configs
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -10,24 +11,28 @@ import (
 
 const DefaultBaseURL = "https://rqdata.ricequant.com"
 
-func EndpointURL(path string) string {
-	baseURL := os.Getenv("RQDATAH_BASE_URL")
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
+func BaseURL() (string, error) {
+	base := os.Getenv("RQDATAH_BASE_URL")
+	if base == "" {
+		return DefaultBaseURL, nil
 	}
-	return strings.TrimRight(baseURL, "/") + path
+	return ServiceURL(base)
 }
 
-// APIKey returns an empty key without an error only in token mode.
-func APIKey() (string, error) {
-	if os.Getenv("RQDATAH_USE_APIKEY") != "1" {
-		return "", nil
+func UseAPIKey() bool {
+	return os.Getenv("RQDATAH_USE_APIKEY") == "1"
+}
+
+// ServiceURL returns the same address for credential lookup and HTTP requests.
+func ServiceURL(base string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") {
+		return "", errors.New("服务地址无效，不能包含凭证、查询参数或片段")
 	}
-	key := os.Getenv("RQDATAH_APIKEY")
-	if strings.TrimSpace(key) == "" {
-		return "", errors.New("RQDATAH_USE_APIKEY=1 时必须设置非空的 RQDATAH_APIKEY")
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return "", errors.New("服务地址仅支持 HTTP 或 HTTPS")
 	}
-	return key, nil
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func NewHTTPClient() *http.Client {

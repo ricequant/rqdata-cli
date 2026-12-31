@@ -11,14 +11,14 @@ import (
 	"github.com/ricequant/rqdata-cli/internal/configs"
 )
 
-func authenticate(username, password string) (string, error) {
+func authenticate(base, username, password string) (string, error) {
 	payload := map[string]string{
 		"user_name": username,
 		"password":  password,
 	}
 	body, _ := json.Marshal(payload)
 
-	resp, err := configs.NewHTTPClient().Post(configs.EndpointURL("/auth"), "application/json", bytes.NewReader(body))
+	resp, err := configs.NewHTTPClient().Post(base+"/auth", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}

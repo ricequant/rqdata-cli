@@ -9,8 +9,8 @@ import (
 
 type Client struct {
 	httpClient    *http.Client
-	getToken      func() (string, error)
-	getFreshToken func() (string, error)
+	getToken      func(string) (string, error)
+	getFreshToken func(string) (string, error)
 }
 
 func New() *Client {

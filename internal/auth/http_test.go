@@ -13,7 +13,7 @@ type authTransport func(*http.Request) (*http.Response, error)
 func (f authTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestAuthenticateUsesBaseURL(t *testing.T) {
-	t.Setenv("RQDATAH_BASE_URL", "https://example.com/rqdata/")
+	t.Setenv("RQDATAH_BASE_URL", "https://other.example.com")
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	http.DefaultTransport = authTransport(func(req *http.Request) (*http.Response, error) {
@@ -29,7 +29,7 @@ func TestAuthenticateUsesBaseURL(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("test-token"))}, nil
 	})
-	if token, err := authenticate("test-user", "test-password"); err != nil || token != "test-token" {
+	if token, err := authenticate("https://example.com/rqdata", "test-user", "test-password"); err != nil || token != "test-token" {
 		t.Fatalf("authenticate() = %q, %v", token, err)
 	}
 }

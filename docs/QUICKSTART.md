@@ -38,20 +38,23 @@ VERSION=1.0.0 ./build.sh
 export RQDATAH_BASE_URL="https://rqdata.example.com"
 ```
 
-认证和数据请求分别使用该地址下的 `/auth`、`/api`。原 `RQDATA_BASE_URL` 已更名，请更新为 `RQDATAH_BASE_URL`。
+认证和数据请求分别使用该地址下的 `/auth`、`/api`。支持 HTTP 和 HTTPS，推荐使用 HTTPS，避免明文传输凭证和数据。本地凭证和 token 缓存按服务地址隔离。旧版无地址凭证只用于默认地址，自定义服务需单独配置。切换 `RQDATAH_BASE_URL` 时请同时检查环境变量中的凭证。
 
-使用 API key 时无需登录：
+推荐将 API Key 存入系统 Keyring。以下命令会提示输入密钥，终端不回显。
 
 ```bash
 export RQDATAH_USE_APIKEY=1
-export RQDATAH_APIKEY="your_api_key"
+unset RQDATAH_APIKEY
+rqdata auth login
+rqdata auth status
+rqdata stock cn list --payload '{}' --select order_book_id,symbol
 ```
 
-设置 `RQDATAH_USE_APIKEY=1` 后，必须提供非空的 `RQDATAH_APIKEY`。密钥未设置、为空或仅含空白字符时，数据请求和 `rqdata auth status` 会直接报错，不会回退到 token 认证。
+也可以用 `rqdata auth login --apikey YOUR_KEY --base-url https://rqdata.example.com` 指定密钥和地址，后续查询需将 `RQDATAH_BASE_URL` 设置为同一地址。只有 `auth login` 接受 `--apikey`。命令行中的密钥可能出现在 Shell 历史和进程列表中。详见 [认证说明](../README.md#认证)。
 
 API key 模式下，所有数据请求（含 `call`）使用 `apikey` 请求头，跳过 token 缓存和账号认证。收到 HTTP 401 时直接报错，不重试。
 
-`RQDATAH_USE_APIKEY` 未设置或不等于 `1` 时，CLI 使用 token 认证，按以下优先级加载凭证。
+`RQDATAH_USE_APIKEY` 不等于 `1` 时，CLI 使用 token 认证，按以下优先级加载凭证。
 
 1. `RQDATAC_CONF` / `RQDATAC2_CONF`
 2. `RQDATA_USERNAME` / `RQDATA_PASSWORD`
@@ -59,9 +62,10 @@ API key 模式下，所有数据请求（含 `call`）使用 `apikey` 请求头�
 4. `~/.rqdata/credentials`
 5. 终端交互输入
 
-推荐方式是直接配置环境变量：
+使用环境变量配置账号时，先关闭 API Key 模式。
 
 ```bash
+unset RQDATAH_USE_APIKEY
 export RQDATA_USERNAME="your_phone_or_email"
 export RQDATA_PASSWORD="your_password"
 ```
@@ -69,6 +73,7 @@ export RQDATA_PASSWORD="your_password"
 也可以使用交互式登录：
 
 ```bash
+unset RQDATAH_USE_APIKEY
 rqdata auth login
 ```
 
@@ -82,6 +87,7 @@ rqdata auth status
 
 ```json
 {
+  "base_url": "https://rqdata.ricequant.com",
   "credentials": "RQDATA_USERNAME",
   "username": "your_phone_or_email",
   "token_cached": true,
@@ -90,7 +96,7 @@ rqdata auth status
 }
 ```
 
-清除已保存凭证：
+按当前认证模式清除本地凭证，无需输入密钥。可以用 `--base-url` 指定服务。登出不会清除环境变量。
 
 ```bash
 rqdata auth logout

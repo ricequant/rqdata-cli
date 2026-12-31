@@ -10,8 +10,16 @@ import (
 
 const (
 	serviceName = "rqdata-cli"
-	tokenFile   = ".rqdata/token.cache"
+	tokenFile   = "token.cache"
 )
+
+// Old, unqualified Keyring entries and files belong to the default service only.
+func scopedName(name, base string) string {
+	if base == configs.DefaultBaseURL {
+		return name
+	}
+	return fmt.Sprintf("%s.%x", name, sha256.Sum256([]byte(base)))
+}
 
 type TokenCache struct {
 	Token     string    `json:"token"`
@@ -19,54 +27,54 @@ type TokenCache struct {
 	Scope     string    `json:"scope"`
 }
 
-func (c credentials) scope() string {
+func (c credentials) scope(base string) string {
 	// License users all share the username "license". Distinguish their licenses
 	// without storing a copy in the token cache.
 	identity := c.username
 	if c.username == "license" {
 		identity += "\x00" + c.password
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(configs.EndpointURL("/auth")+"\x00"+identity)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(base+"/auth\x00"+identity)))
 }
 
-func (cache TokenCache) validFor(c credentials) bool {
-	return cache.Token != "" && cache.Scope == c.scope() && time.Now().Before(cache.ExpiresAt)
+func (cache TokenCache) validFor(c credentials, base string) bool {
+	return cache.Token != "" && cache.Scope == c.scope(base) && time.Now().Before(cache.ExpiresAt)
 }
 
-func GetToken() (string, error) {
-	c := configuredCredentials()
-	if cache, err := loadTokenCache(); err == nil && cache.validFor(c) {
+func GetToken(base string) (string, error) {
+	c := configuredCredentials(base)
+	if cache, err := loadTokenCache(base); err == nil && cache.validFor(c, base) {
 		return cache.Token, nil
 	}
-	return refresh(c)
+	return refresh(base, c)
 }
 
-func GetFreshToken() (string, error) {
+func GetFreshToken(base string) (string, error) {
 	// A failed refresh must not leave the rejected token available for the next call.
-	_ = clearTokenCache()
-	return refresh(configuredCredentials())
+	_ = deleteLocal(base, tokenFile)
+	return refresh(base, configuredCredentials(base))
 }
 
-func refresh(c credentials) (string, error) {
+func refresh(base string, c credentials) (string, error) {
 	// A license entered for a single query isn't persisted. In that case scope
 	// the token to the interactive session's service until credentials are configured.
-	scope := c.scope()
+	scope := c.scope(base)
 	if c.source == "" {
 		var err error
-		c, err = promptCredentials()
+		c, err = promptCredentials(base)
 		if err != nil {
 			return "", err
 		}
 	}
-	token, err := authenticate(c.username, c.password)
+	token, err := authenticate(base, c.username, c.password)
 	if err != nil {
 		return "", err
 	}
-	cacheToken(token, scope)
+	cacheToken(base, token, scope)
 	return token, nil
 }
 
-func cacheToken(token, scope string) {
+func cacheToken(base, token, scope string) {
 	// A read-only home directory must not prevent a query from succeeding.
-	_ = saveTokenCache(TokenCache{Token: token, Scope: scope, ExpiresAt: time.Now().Add(24 * time.Hour)})
+	_ = saveLocal(base, tokenFile, TokenCache{Token: token, Scope: scope, ExpiresAt: time.Now().Add(24 * time.Hour)})
 }

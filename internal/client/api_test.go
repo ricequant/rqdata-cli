@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 func TestCallAPIWithAuth(t *testing.T) {
@@ -46,8 +48,8 @@ func TestCallAPIWithAuth(t *testing.T) {
 				calls++
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("response"))}, nil
 			})
-			c.getToken = func() (string, error) { return "cached-token", tc.tokenError }
-			c.getFreshToken = func() (string, error) { refreshes++; return "fresh-token", tc.refreshError }
+			c.getToken = func(string) (string, error) { return "cached-token", tc.tokenError }
+			c.getFreshToken = func(string) (string, error) { refreshes++; return "fresh-token", tc.refreshError }
 			response, err := readResponse(c.CallAPI("some_api", nil))
 			if (err != nil) != tc.wantError || calls != len(tc.statuses) || refreshes != tc.wantRefresh {
 				t.Fatalf("error = %v, calls = %d, refreshes = %d", err, calls, refreshes)
@@ -97,13 +99,13 @@ func TestAPIKeyMode(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("response"))}, nil
 			})
-			c.getToken = func() (string, error) {
+			c.getToken = func(string) (string, error) {
 				if tc.useKey {
 					t.Fatal("API key mode must skip token lookup and authentication")
 				}
 				return "test-token", nil
 			}
-			c.getFreshToken = func() (string, error) {
+			c.getFreshToken = func(string) (string, error) {
 				t.Fatal("unexpected token refresh")
 				return "", nil
 			}
@@ -123,6 +125,8 @@ func TestAPIKeyMode(t *testing.T) {
 }
 
 func TestMissingAPIKeyStopsBeforeAuthentication(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("RQDATAH_BASE_URL", "https://example.com")
 	t.Setenv("RQDATAH_USE_APIKEY", "1")
 
 	for name, value := range map[string]string{"unset": "", "empty": "", "whitespace": " \t "} {
@@ -134,7 +138,7 @@ func TestMissingAPIKeyStopsBeforeAuthentication(t *testing.T) {
 				}
 			}
 			c := New()
-			c.getToken = func() (string, error) { t.Fatal("unexpected token lookup"); return "", nil }
+			c.getToken = func(string) (string, error) { t.Fatal("unexpected token lookup"); return "", nil }
 			c.getFreshToken = c.getToken
 			c.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("unexpected HTTP request")

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/ricequant/rqdata-cli/internal/auth"
 	"github.com/ricequant/rqdata-cli/internal/configs"
 )
 
@@ -15,32 +16,36 @@ var ErrUnauthorized = errors.New("401 unauthorized")
 
 // CallAPI selects API key or token authentication and handles token expiry.
 func (c *Client) CallAPI(method string, params map[string]interface{}) (io.ReadCloser, error) {
-	apiKey, err := configs.APIKey()
+	base, err := configs.BaseURL()
 	if err != nil {
 		return nil, err
 	}
-	if apiKey != "" {
-		return c.request(method, params, "apikey", apiKey)
+	if configs.UseAPIKey() {
+		apiKey, err := auth.APIKey(base)
+		if err != nil {
+			return nil, err
+		}
+		return c.request(base, method, params, "apikey", apiKey)
 	}
 
-	token, err := c.getToken()
+	token, err := c.getToken(base)
 	if err != nil {
 		return nil, err
 	}
-	response, err := c.request(method, params, "token", token)
+	response, err := c.request(base, method, params, "token", token)
 	if !errors.Is(err, ErrUnauthorized) {
 		return response, err
 	}
 
-	token, err = c.getFreshToken()
+	token, err = c.getFreshToken(base)
 	if err != nil {
 		return nil, err
 	}
-	return c.request(method, params, "token", token)
+	return c.request(base, method, params, "token", token)
 }
 
 // request sends one HTTP request using the selected authentication header.
-func (c *Client) request(method string, params map[string]interface{}, authHeader, credential string) (io.ReadCloser, error) {
+func (c *Client) request(base, method string, params map[string]interface{}, authHeader, credential string) (io.ReadCloser, error) {
 	payload := make(map[string]interface{}, len(params)+1)
 	for k, v := range params {
 		payload[k] = v
@@ -52,7 +57,7 @@ func (c *Client) request(method string, params map[string]interface{}, authHeade
 	if err != nil {
 		return nil, fmt.Errorf("编码 API 请求失败: %w", err)
 	}
-	req, err := http.NewRequest("POST", configs.EndpointURL("/api"), bytes.NewReader(body))
+	req, err := http.NewRequest("POST", base+"/api", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("创建 API 请求失败: %w", err)
 	}

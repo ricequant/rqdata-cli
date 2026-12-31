@@ -1,13 +1,13 @@
 package auth
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 
+	"github.com/ricequant/rqdata-cli/internal/configs"
 	"github.com/zalando/go-keyring"
 	"golang.org/x/term"
 )
@@ -21,7 +21,23 @@ type credentials struct {
 	username, password, source string
 }
 
-func configuredCredentials() credentials {
+func configuredCredentials(base string) credentials {
+	// A one-off --base-url must not redirect environment credentials to a different service.
+	if current, err := configs.BaseURL(); err == nil && base == current {
+		if c := environmentCredentials(); c.source != "" {
+			return c
+		}
+	}
+	if u, p, err := loadFromKeyring(base); err == nil && u != "" && p != "" {
+		return credentials{u, p, "keyring"}
+	}
+	if u, p, err := loadFromFile(base); err == nil && u != "" && p != "" {
+		return credentials{u, p, "file"}
+	}
+	return credentials{}
+}
+
+func environmentCredentials() credentials {
 	for _, key := range []string{"RQDATAC_CONF", "RQDATAC2_CONF"} {
 		if u, p, err := parseRqdatacConf(os.Getenv(key)); err == nil {
 			return credentials{u, p, key}
@@ -29,12 +45,6 @@ func configuredCredentials() credentials {
 	}
 	if u, p := os.Getenv("RQDATA_USERNAME"), os.Getenv("RQDATA_PASSWORD"); u != "" && p != "" {
 		return credentials{u, p, "RQDATA_USERNAME"}
-	}
-	if u, p, err := loadFromKeyring(); err == nil && u != "" && p != "" {
-		return credentials{u, p, "keyring"}
-	}
-	if u, p, err := loadFromFile(); err == nil && u != "" && p != "" {
-		return credentials{u, p, "file"}
 	}
 	return credentials{}
 }
@@ -55,86 +65,75 @@ func parseRqdatacConf(conf string) (string, string, error) {
 	return username, password, nil
 }
 
-func loadFromKeyring() (string, string, error) {
-	username, err := keyring.Get(serviceName, "username")
+func loadFromKeyring(base string) (string, string, error) {
+	service := scopedName(serviceName, base)
+	username, err := keyring.Get(service, "username")
 	if err != nil {
 		return "", "", err
 	}
-	password, err := keyring.Get(serviceName, username)
+	password, err := keyring.Get(service, username)
 	if err != nil {
 		return "", "", err
 	}
 	return username, password, nil
 }
 
-func saveToKeyring(username, password string) error {
-	if err := keyring.Set(serviceName, "username", username); err != nil {
+func saveToKeyring(base, username, password string) error {
+	service := scopedName(serviceName, base)
+	if err := keyring.Set(service, "username", username); err != nil {
 		return err
 	}
-	return keyring.Set(serviceName, username, password)
+	return keyring.Set(service, username, password)
 }
 
-func deleteFromKeyring() {
-	username, err := keyring.Get(serviceName, "username")
-	if err == nil {
-		keyring.Delete(serviceName, username)
+func deleteFromKeyring(base string) error {
+	service := scopedName(serviceName, base)
+	username, err := keyring.Get(service, "username")
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil
 	}
-	keyring.Delete(serviceName, "username")
-}
-
-func loadFromFile() (string, string, error) {
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".rqdata", "credentials")
-
-	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", err
+		return err
 	}
+	if err := keyring.Delete(service, username); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return err
+	}
+	return keyring.Delete(service, "username")
+}
 
+func loadFromFile(base string) (string, string, error) {
 	var creds credentialsFile
-	if err := json.Unmarshal(data, &creds); err != nil {
-		return "", "", err
+	err := readLocal(base, "credentials", &creds)
+	return creds.Username, creds.Password, err
+}
+
+func promptCredentials(base string) (credentials, error) {
+	license, err := promptSecret("license (" + base + ")")
+	if err != nil {
+		return credentials{}, err
 	}
-
-	return creds.Username, creds.Password, nil
+	return credentials{"license", license, "prompt"}, nil
 }
 
-func saveToFile(username, password string) error {
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, ".rqdata")
-	os.MkdirAll(dir, 0700)
-
-	path := filepath.Join(dir, "credentials")
-	creds := credentialsFile{Username: username, Password: password}
-	data, _ := json.Marshal(creds)
-	return os.WriteFile(path, data, 0600)
-}
-
-func deleteFromFile() error {
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, ".rqdata", "credentials")
-	return os.Remove(path)
-}
-
-func promptCredentials() (credentials, error) {
+func promptSecret(label string) (string, error) {
 	input := os.Stdin
 	if !term.IsTerminal(int(input.Fd())) {
 		tty, err := os.Open("/dev/tty")
 		if err != nil {
-			return credentials{}, fmt.Errorf("无法读取交互式输入: %w", err)
+			return "", fmt.Errorf("无法读取交互式输入: %w", err)
 		}
 		defer tty.Close()
 		input = tty
 	}
-	fmt.Fprint(os.Stderr, "license: ")
+	fmt.Fprint(os.Stderr, label+": ")
 	data, err := term.ReadPassword(int(input.Fd()))
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
-		return credentials{}, fmt.Errorf("读取 license 失败: %w", err)
+		return "", fmt.Errorf("读取 %s 失败: %w", label, err)
 	}
-	license := strings.TrimSpace(string(data))
-	if license == "" {
-		return credentials{}, fmt.Errorf("license 不能为空")
+	value := strings.TrimSpace(string(data))
+	if value == "" {
+		return "", fmt.Errorf("%s 不能为空", label)
 	}
-	return credentials{"license", license, "prompt"}, nil
+	return value, nil
 }

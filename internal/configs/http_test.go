@@ -1,37 +1,28 @@
 package configs
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
-func TestEndpointURL(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		base string
-		want string
-	}{
-		{"empty uses default", "", "https://rqdata.ricequant.com"},
-		{"custom host", "http://localhost:8080", "http://localhost:8080"},
-		{"trailing slash", "https://example.com/", "https://example.com"},
-		{"path prefix", "https://example.com/rqdata///", "https://example.com/rqdata"},
+func TestBaseURL(t *testing.T) {
+	for _, tc := range []struct{ base, want string }{
+		{"", DefaultBaseURL},
+		{"https://example.com/rqdata///", "https://example.com/rqdata"},
+		{"http://example.com/rqdata/", "http://example.com/rqdata"},
+		{"http://192.168.1.1:8080", "http://192.168.1.1:8080"},
+		{"http://localhost:8080", "http://localhost:8080"},
+		{"http://127.0.0.1:8080/", "http://127.0.0.1:8080"},
+		{"http://[::1]:8080", "http://[::1]:8080"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RQDATAH_BASE_URL", tc.base)
-			for _, path := range []string{"/auth", "/api"} {
-				if got := EndpointURL(path); got != tc.want+path {
-					t.Errorf("EndpointURL(%q) = %q, want %q", path, got, tc.want+path)
-				}
-			}
-		})
+		t.Setenv("RQDATAH_BASE_URL", tc.base)
+		if got, err := BaseURL(); err != nil || got != tc.want {
+			t.Errorf("%q: got %q, %v", tc.base, got, err)
+		}
 	}
-	t.Run("unset uses default", func(t *testing.T) {
-		t.Setenv("RQDATAH_BASE_URL", "")
-		if err := os.Unsetenv("RQDATAH_BASE_URL"); err != nil {
-			t.Fatal(err)
+}
+
+func TestRejectUnsafeServiceURL(t *testing.T) {
+	for _, base := range []string{"", "ftp://localhost", "https://", "http://", "https://user:password@example.com", "https://example.com?x", "https://example.com#x"} {
+		if _, err := ServiceURL(base); err == nil {
+			t.Errorf("accepted %q", base)
 		}
-		if got := EndpointURL("/api"); got != DefaultBaseURL+"/api" {
-			t.Fatalf("unexpected default endpoint: %s", got)
-		}
-	})
+	}
 }
