@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.9] - 2026-12-31
+
+- 支持将 API Key 保存到系统 Keyring。设置 `RQDATAH_USE_APIKEY=1` 后，运行 `rqdata auth login` 可隐藏输入密钥，也可用 `rqdata auth login --apikey KEY` 直接传入。
+- API Key 模式下，查询优先读取 `RQDATAH_APIKEY`，未设置时使用当前服务的 Keyring 密钥。显式设置为空仍会报错。
+- `auth login`、`auth status` 和 `auth logout` 支持 `--base-url`。登出按当前认证模式清除指定服务的本地凭证，无需输入密钥。
+- 已保存的凭证和 token 缓存按服务地址隔离。旧版未绑定地址的凭证只用于默认服务 `https://rqdata.ricequant.com`，自定义服务需单独配置。
+
 ## [1.0.8] - 2026-12-18
 
 - 将客户端筛选参数 `--fields` 更名为 `--select`，支持内置命令和 `call`。payload 中的 `fields` 原样传给服务端。
